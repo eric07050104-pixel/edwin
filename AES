@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AES 加解密工具</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;600&display=swap');
+
+  :root {
+    --bg: #f0f2f5;
+    --panel: #ffffff;
+    --border: #c8cdd6;
+    --border-focus: #4a7cf7;
+    --label-bg: #e8ebf0;
+    --label-text: #3a3f4b;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --section-header: #1e293b;
+    --section-header-bg: #e2e8f0;
+    --input-bg: #ffffff;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Noto Sans TC', sans-serif;
+    --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 4px 12px rgba(0,0,0,0.04);
+    --radius: 6px;
+    --green: #16a34a;
+    --red: #dc2626;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--label-text);
+    min-height: 100vh;
+    padding: 32px 24px;
+    font-size: 14px;
+  }
+
+  h1 {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--section-header);
+    margin-bottom: 24px;
+    letter-spacing: 0.03em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h1::before {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 20px;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin-bottom: 20px;
+    overflow: hidden;
+  }
+
+  .card-header {
+    background: var(--section-header-bg);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--section-header);
+    letter-spacing: 0.04em;
+  }
+
+  .card-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  .row {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    align-items: start;
+    gap: 10px;
+  }
+
+  .row.has-env {
+    grid-template-columns: 80px 120px 1fr;
+  }
+
+  label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--label-text);
+    padding-top: 8px;
+    white-space: nowrap;
+  }
+
+  .sub-rows { display: flex; flex-direction: column; gap: 8px; }
+
+  .sub-row {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sub-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+    font-family: var(--mono);
+    white-space: nowrap;
+  }
+
+  input[type="text"], textarea, select {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 7px 10px;
+    color: var(--label-text);
+    width: 100%;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    outline: none;
+  }
+
+  input[type="text"]:focus, textarea:focus, select:focus {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px rgba(74,124,247,0.12);
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 60px;
+    line-height: 1.5;
+  }
+
+  select {
+    width: 80px;
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2364748b'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    padding-right: 24px;
+  }
+
+  .btn {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 18px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s, box-shadow 0.15s;
+    white-space: nowrap;
+    letter-spacing: 0.02em;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(37,99,235,0.3);
+  }
+
+  .btn-primary:hover {
+    background: var(--accent-hover);
+    box-shadow: 0 2px 6px rgba(37,99,235,0.4);
+    transform: translateY(-1px);
+  }
+
+  .btn-primary:active { transform: translateY(0); }
+
+  .btn-secondary {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid var(--border);
+  }
+
+  .btn-secondary:hover { background: #e2e8f0; }
+
+  .input-with-btn {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .input-with-btn textarea,
+  .input-with-btn input {
+    flex: 1;
+  }
+
+  .env-col { display: flex; align-items: flex-start; padding-top: 4px; }
+
+  .status-bar {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    display: none;
+  }
+
+  .status-bar.success { display: block; background: #f0fdf4; border: 1px solid #86efac; color: var(--green); }
+  .status-bar.error   { display: block; background: #fef2f2; border: 1px solid #fca5a5; color: var(--red); }
+
+  .divider { height: 1px; background: var(--border); margin: 4px 0; }
+
+  .info-tag {
+    display: inline-block;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #2563eb;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+
+  .readonly-field {
+    background: #f8fafc !important;
+    color: #475569;
+  }
+
+  @media (max-width: 700px) {
+    .row, .row.has-env { grid-template-columns: 1fr; }
+    .sub-row { grid-template-columns: 80px 1fr; }
+    .has-env .env-col { padding-top: 0; }
+  }
+</style>
+</head>
+<body>
+
+<h1>AES-256-CBC 加解密工具</h1>
+
+<!-- Encrypt Section -->
+<div class="card">
+  <div class="card-header">[Encrypt 加密]</div>
+  <div class="card-body">
+
+    <!-- Message -->
+    <div class="row">
+      <label>Message:</label>
+      <div class="input-with-btn">
+        <textarea id="message" rows="2">{"p":"1", "l":"1000" }</textarea>
+        <button class="btn btn-primary" onclick="doEncrypt()">加密</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Keys + env -->
+    <div class="row has-env">
+      <div class="env-col">
+        <select id="envSelect" onchange="onEnvChange()">
+          <option value="UAT">UAT</option>
+          <option value="P1">P1</option>
+        </select>
+      </div>
+      <div></div>
+      <div class="sub-rows">
+        <div class="sub-row">
+          <span class="sub-label">A Key</span>
+          <input type="text" id="aKey" />
+        </div>
+        <div class="sub-row">
+          <span class="sub-label">B Key</span>
+          <input type="text" id="bKey" />
+        </div>
+        <div class="sub-row">
+          <span class="sub-label">AES Key</span>
+          <input type="text" id="aesKey" class="readonly-field" readonly />
+        </div>
+        <div class="sub-row">
+          <span class="sub-label">IV</span>
+          <input type="text" id="iv" class="readonly-field" readonly />
+        </div>
+        <div class="sub-row">
+          <span class="sub-label">EncryptString:</span>
+          <input type="text" id="encryptResult" />
+        </div>
+      </div>
+    </div>
+
+    <div id="encryptStatus" class="status-bar"></div>
+  </div>
+</div>
+
+<!-- Decrypt Section -->
+<div class="card">
+  <div class="card-header">[Dncrypt 解密]</div>
+  <div class="card-body">
+
+    <div class="row">
+      <label>EncryptString</label>
+      <div class="input-with-btn">
+        <textarea id="decryptInput" rows="2"></textarea>
+        <button class="btn btn-primary" onclick="doDecrypt()">解密</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>DncryptString</label>
+      <input type="text" id="decryptResult" class="readonly-field" readonly />
+    </div>
+
+    <div id="decryptStatus" class="status-bar"></div>
+  </div>
+</div>
+
+<script>
+// ─── Environment presets ───────────────────────────────────────────
+const ENV = {
+  UAT: {
+    aKey: '207F7413D367A049AF87FE5A8BF1FAFDBB9A80D99E8C85F65DAE5068A634B285',
+    bKey: 'CEA116DEB4B3F076FD62C92F3AB36A60D7087347B40EC9F7061F4BE8A41861CE'
+  },
+  P1: {
+    aKey: '2660D2C95F0916BC3EA1567A9362BF82943B9839738CB9349A2FC55FDCC257C2',
+    bKey: '1DDECA230C141CAA19F4EB11E6ECC1B7569AD83B579B5711690E824391105775'
+  }
+};
+
+function onEnvChange() {
+  const env = document.getElementById('envSelect').value;
+  document.getElementById('aKey').value = ENV[env].aKey;
+  document.getElementById('bKey').value = ENV[env].bKey;
+  // Clear derived fields
+  document.getElementById('aesKey').value = '';
+  document.getElementById('iv').value = '';
+  document.getElementById('encryptResult').value = '';
+}
+
+// Init
+onEnvChange();
+
+// ─── Helpers ──────────────────────────────────────────────────────
+function hexToBytes(hex) {
+  const arr = [];
+  for (let i = 0; i < hex.length; i += 2)
+    arr.push(parseInt(hex.substr(i, 2), 16));
+  return new Uint8Array(arr);
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+}
+
+function xorBytes(a, b) {
+  const out = new Uint8Array(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = a[i] ^ b[i];
+  return out;
+}
+
+// ─── AES Key derivation from A+B (XOR) ────────────────────────────
+function deriveAESKey(aKeyHex, bKeyHex) {
+  const a = hexToBytes(aKeyHex);
+  const b = hexToBytes(bKeyHex);
+  if (a.length !== 32 || b.length !== 32) throw new Error('A Key 和 B Key 必須各為 32 bytes (64 hex chars)');
+  return xorBytes(a, b);
+}
+
+// ─── Crypto helpers ───────────────────────────────────────────────
+async function importAESKey(keyBytes) {
+  return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['encrypt', 'decrypt']);
+}
+
+async function aesEncrypt(keyBytes, iv, plaintext) {
+  const key = await importAESKey(keyBytes);
+  const enc = new TextEncoder();
+  const data = enc.encode(plaintext);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, key, data);
+  return new Uint8Array(ct);
+}
+
+async function aesDecrypt(keyBytes, iv, ciphertext) {
+  const key = await importAESKey(keyBytes);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, key, ciphertext);
+  return new TextDecoder().decode(pt);
+}
+
+function toBase64(bytes) {
+  let bin = '';
+  bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin);
+}
+
+function fromBase64(b64) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+// ─── Encrypt ──────────────────────────────────────────────────────
+async function doEncrypt() {
+  const statusEl = document.getElementById('encryptStatus');
+  statusEl.className = 'status-bar';
+  statusEl.textContent = '';
+
+  try {
+    const aKeyHex = document.getElementById('aKey').value.trim();
+    const bKeyHex = document.getElementById('bKey').value.trim();
+    const message = document.getElementById('message').value;
+
+    if (!aKeyHex || !bKeyHex) throw new Error('請填入 A Key 及 B Key');
+    if (!message.trim()) throw new Error('請填入 Message');
+
+    // Derive AES Key
+    const aesKeyBytes = deriveAESKey(aKeyHex, bKeyHex);
+    document.getElementById('aesKey').value = bytesToHex(aesKeyBytes);
+
+    // Generate random IV (16 bytes)
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+    document.getElementById('iv').value = bytesToHex(iv);
+
+    // Encrypt
+    const cipherBytes = await aesEncrypt(aesKeyBytes, iv, message);
+
+    // Combine IV + ciphertext -> base64
+    const combined = new Uint8Array(iv.length + cipherBytes.length);
+    combined.set(iv, 0);
+    combined.set(cipherBytes, iv.length);
+    const b64 = toBase64(combined);
+
+    document.getElementById('encryptResult').value = b64;
+    // Auto-fill decrypt input
+    document.getElementById('decryptInput').value = b64;
+
+    statusEl.className = 'status-bar success';
+    statusEl.textContent = '✓ 加密完成';
+  } catch (e) {
+    statusEl.className = 'status-bar error';
+    statusEl.textContent = '✗ ' + e.message;
+  }
+}
+
+// ─── Decrypt ──────────────────────────────────────────────────────
+async function doDecrypt() {
+  const statusEl = document.getElementById('decryptStatus');
+  statusEl.className = 'status-bar';
+  statusEl.textContent = '';
+
+  try {
+    const aKeyHex = document.getElementById('aKey').value.trim();
+    const bKeyHex = document.getElementById('bKey').value.trim();
+    const encStr = document.getElementById('decryptInput').value.trim();
+
+    if (!aKeyHex || !bKeyHex) throw new Error('請先在加密區填入 A Key 及 B Key');
+    if (!encStr) throw new Error('請填入 EncryptString');
+
+    const aesKeyBytes = deriveAESKey(aKeyHex, bKeyHex);
+
+    // Base64 decode
+    const combined = fromBase64(encStr);
+    if (combined.length < 17) throw new Error('密文長度不足，無法解密');
+
+    // Split IV (first 16 bytes) and ciphertext
+    const iv = combined.slice(0, 16);
+    const cipherBytes = combined.slice(16);
+
+    // Decrypt
+    const plaintext = await aesDecrypt(aesKeyBytes, iv, cipherBytes);
+    document.getElementById('decryptResult').value = plaintext;
+
+    statusEl.className = 'status-bar success';
+    statusEl.textContent = '✓ 解密完成';
+  } catch (e) {
+    statusEl.className = 'status-bar error';
+    statusEl.textContent = '✗ ' + e.message;
+  }
+}
+</script>
+</body>
+</html>
