@@ -1,0 +1,3700 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>自動銷帳與通路撥款管理系統</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (xlsx) 用於真實 Excel (.xlsx / .xls / .csv) 讀取、智慧轉換與匯出 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* 金融數字對齊與捲軸美化 */
+    .num-col {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* 第一頁明細表固定欄右側分隔陰影 */
+    .sticky-col-shadow {
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+    }
+    /* 行內編輯控制項：平時融入表格，滑過/聚焦時凸顯邊框 */
+    .inline-edit-control {
+      background-color: transparent;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .inline-edit-control:hover {
+      background-color: rgba(255, 255, 255, 0.85);
+      border-color: #cbd5e1;
+    }
+    .inline-edit-control:focus {
+      background-color: #ffffff;
+      border-color: #6366f1;
+      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+      outline: none;
+    }
+    /* 列印專用樣式：當在合併列印視窗點擊列印時，僅列印合併列印內容 */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #print-area, #print-area * {
+        visibility: visible;
+      }
+      #print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding: 0;
+        margin: 0;
+        box-shadow: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 頂部導覽與 Excel 匯入/匯出全域工具列 -->
+  <!-- ===================================================================== -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- 系統標題與資料狀態 -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center shadow-inner shrink-0">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-lg sm:text-xl font-bold tracking-tight">自動銷帳與通路撥款管理系統</h1>
+              <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">SRS v1.2</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5" id="header-stats">載入中...</p>
+          </div>
+        </div>
+
+        <!-- Excel 功能按鈕群組 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- 隱藏的檔案上傳 input -->
+          <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelFileSelected(event)" />
+
+          <!-- 匯入 Excel (支援標準 22 欄含/不含銷帳檢視，與任意欄位智慧轉換) -->
+          <button type="button" onclick="triggerExcelUpload()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            匯入 / 智慧轉換 Excel
+          </button>
+
+          <!-- 匯出標準 22 欄 + 銷帳檢視 Excel -->
+          <button type="button" onclick="exportStandardExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            匯出 Excel (22欄+銷帳檢視)
+          </button>
+
+          <!-- 下載非標準測試 Excel 範例 -->
+          <button type="button" onclick="downloadRawTestExcel()" title="下載一份欄位順序打亂、包含多種日期格式且含多餘欄位的測試檔，供驗證智慧轉換匯入功能" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            下載非標準測試檔
+          </button>
+
+          <!-- 重置為內建範例資料 -->
+          <button type="button" onclick="resetToSampleData()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            重置範例
+          </button>
+        </div>
+      </div>
+
+      <!-- 五大頁面分頁導覽列 -->
+      <nav class="flex gap-1.5 sm:gap-2 mt-4 overflow-x-auto pb-1" aria-label="主功能分頁">
+        <button type="button" onclick="switchTab(1)" id="tab-btn-1" class="tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer bg-white text-slate-900 shadow-sm">
+          1. Excel 匯入明細
+        </button>
+        <button type="button" onclick="switchTab(2)" id="tab-btn-2" class="tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer text-slate-300 hover:bg-slate-800 hover:text-white">
+          2. 自動銷帳上傳查詢
+        </button>
+        <button type="button" onclick="switchTab(3)" id="tab-btn-3" class="tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer text-slate-300 hover:bg-slate-800 hover:text-white">
+          3. 通路日結報表
+        </button>
+        <button type="button" onclick="switchTab(4)" id="tab-btn-4" class="tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer text-slate-300 hover:bg-slate-800 hover:text-white">
+          4. 整批撥款申請
+        </button>
+        <button type="button" onclick="switchTab(5)" id="tab-btn-5" class="tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer text-slate-300 hover:bg-slate-800 hover:text-white">
+          5. 計算公式對照表
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 主內容區塊 -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 全域多維度彈性篩選列 (第一頁～第四頁共用，第五頁隱藏) -->
+    <section id="global-filter-bar" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-5 rounded-full bg-indigo-600 inline-block"></span>
+          <h2 class="text-sm font-bold text-slate-800">多維度彈性查詢篩選（可單選或複選條件交集查詢，同步套用至明細頁與各金流／校務區塊）</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="filter-status-badge" class="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">顯示全部資料</span>
+          <button type="button" onclick="clearFilters()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+            清除條件
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <!-- 1. 特定通路 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">特定通路</label>
+          <select id="filter-channel" onchange="onFilterChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">全部通路</option>
+            <option value="統一">統一</option>
+            <option value="全家">全家</option>
+            <option value="萊爾富">萊爾富</option>
+            <option value="OK">OK</option>
+            <option value="農金">農金</option>
+            <option value="郵局50233151">郵局50233151</option>
+            <option value="郵局50233164">郵局50233164</option>
+            <option value="eFCS">eFCS</option>
+            <option value="中信i繳費">中信i繳費</option>
+          </select>
+        </div>
+
+        <!-- 2. 特定日期 (可切換日期基準欄位，支援輸入或從現有日期快速選取) -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-600">特定日期</label>
+            <select id="filter-date-type" onchange="onFilterChange()" class="text-[11px] font-medium text-indigo-600 bg-indigo-50 rounded px-1.5 py-0.5 border border-indigo-200 focus:outline-none">
+              <option value="銷帳日期">銷帳日期</option>
+              <option value="繳費日期">繳費日期</option>
+              <option value="入帳日期">入帳日期</option>
+            </select>
+          </div>
+          <input type="text" id="filter-date" list="datalist-dates" oninput="onFilterChange()" placeholder="例如 11/27 或 2026/11/27" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <datalist id="datalist-dates"></datalist>
+        </div>
+
+        <!-- 3. 特定統一編號 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">特定統一編號</label>
+          <input type="text" id="filter-tax-id" list="datalist-tax-ids" oninput="onFilterChange()" placeholder="輸入統一編號..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <datalist id="datalist-tax-ids"></datalist>
+        </div>
+
+        <!-- 4. 特定客戶名稱 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">特定客戶名稱</label>
+          <input type="text" id="filter-client-name" list="datalist-client-names" oninput="onFilterChange()" placeholder="輸入學校或企業名稱..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <datalist id="datalist-client-names"></datalist>
+        </div>
+
+        <!-- 5. 特定企業編號 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">特定企業編號</label>
+          <input type="text" id="filter-corp-id" list="datalist-corp-ids" oninput="onFilterChange()" placeholder="輸入企業編號..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <datalist id="datalist-corp-ids"></datalist>
+        </div>
+      </div>
+
+      <!-- 旬結超商代號彈性顯示與計算設定列 -->
+      <div class="mt-3.5 pt-3.5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+            旬結超商代號設定
+          </span>
+          <span class="text-xs text-slate-600">
+            指定代號：<code class="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">TXM, 6TA, 6TC, 6TD, 6TE, 6TG, 6TH, 6TI, 6TJ, 6TK, 64Z</code>
+          </span>
+          <span id="xunjie-match-badge" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100/70 text-amber-900">
+            符合旬結筆數：0 筆
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="filter-xunjie-mode" class="text-xs font-semibold text-slate-700 whitespace-nowrap">旬結代號顯示與計算：</label>
+          <select id="filter-xunjie-mode" onchange="onFilterChange()" class="rounded-xl border border-amber-300 bg-amber-50/50 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer">
+            <option value="MERGED">納入全部一起顯示及計算</option>
+            <option value="SEPARATE">旬結代號另外獨立區塊顯示及計算</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 第一頁（新增）：Excel 匯入明細 (銷帳檢視 + 22 個標準欄位全可編輯) -->
+    <!-- =================================================================== -->
+    <div id="page-1" class="page-view space-y-4">
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <!-- 標題列與說明 -->
+        <div class="bg-gradient-to-r from-slate-800 to-indigo-900 px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2 text-white">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/15 text-xs font-bold tracking-wider">明細檢視與編修</span>
+            <h3 class="text-base sm:text-lg font-bold">Excel 匯入明細表（銷帳檢視 + 22 個標準欄位）</h3>
+          </div>
+          <span class="text-xs text-slate-200">所有欄位皆可直接點選修改（失焦或按 Enter 生效）；「失敗」與「保留」之交易不納入第 2～4 頁計算</span>
+        </div>
+
+        <!-- 即時狀態摘要列 -->
+        <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div id="p1-summary-badges" class="flex flex-wrap items-center gap-2 text-xs font-semibold"></div>
+          <div class="text-[11px] text-slate-500 leading-relaxed">
+            提示：修改「通路 / 手續費收取規則 / 繳費金額 / 通路手續費 / 本行手續費 / 本行拆帳」將自動重算公式；直接修改「入帳金額 / 撥款金額」可保留人工覆寫值。
+          </div>
+        </div>
+
+        <!-- 第一頁專屬：特定銷帳編號快速搜尋列（僅過濾本頁明細顯示，不影響第 2～4 頁） -->
+        <div class="px-5 py-3 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full">
+            <label for="p1-search-writeoff" class="text-xs font-bold text-slate-700 whitespace-nowrap flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-indigo-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+              </svg>
+              特定銷帳編號搜尋（僅限本頁）：
+            </label>
+            <div class="relative w-full sm:w-80">
+              <input
+                type="text"
+                id="p1-search-writeoff"
+                list="datalist-writeoff-nos"
+                oninput="onPage1WriteOffSearch()"
+                onkeydown="if (event.key === 'Escape') { clearPage1WriteOffSearch(); }"
+                placeholder="輸入完整或部分銷帳編號快速搜尋..."
+                class="w-full rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white pl-3 pr-3 py-2 text-xs sm:text-sm font-mono text-slate-800 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+              />
+              <datalist id="datalist-writeoff-nos"></datalist>
+            </div>
+            <button
+              type="button"
+              id="p1-search-writeoff-clear"
+              onclick="clearPage1WriteOffSearch()"
+              class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              清除搜尋
+            </button>
+            <span id="p1-search-writeoff-badge" class="hidden text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 whitespace-nowrap self-start sm:self-auto"></span>
+          </div>
+        </div>
+
+        <!-- 明細表格容器（支援水平捲動 + 垂直捲動 + 固定表頭與左側銷帳檢視欄） -->
+        <div id="p1-table-scroll" class="overflow-x-auto overflow-y-auto max-h-[65vh]">
+          <table class="w-full text-xs text-left border-separate border-spacing-0 min-w-max">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-[11px] uppercase">
+                <th class="sticky left-0 top-0 z-30 bg-slate-100 border-b border-r border-slate-300 sticky-col-shadow py-3 px-3 font-bold min-w-[155px]">銷帳檢視（完成 / 失敗）</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[96px]">產單方式</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[82px]">客戶類型</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[82px]">撥款平台</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[100px]">統一編號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[190px]">客戶名稱</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[92px]">企業編號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[108px]">通路</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[80px]">超商代號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[96px]">郵局代號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[102px]">手續費收取規則</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[162px]">銷帳編號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[105px]">繳費金額</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[106px]">繳費日期</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[106px]">銷帳日期</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[106px]">入帳日期</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[92px]">通路手續費</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[92px]">本行手續費</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[88px]">本行拆帳</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[105px]">入帳金額</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold num-col min-w-[105px]">撥款金額</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-r border-slate-200 py-3 px-2.5 font-bold min-w-[78px]">分行代號</th>
+                <th class="sticky top-0 z-20 bg-slate-100 border-b border-slate-200 py-3 px-2.5 font-bold min-w-[148px]">入帳帳號</th>
+              </tr>
+            </thead>
+            <tbody id="p1-detail-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 第二頁（原第一頁順延）：自動銷帳上傳查詢 -->
+    <!-- =================================================================== -->
+    <div id="page-2" class="page-view hidden space-y-6">
+      <!-- 區塊 1：撥款平台 - 金流 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-indigo-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-indigo-600 to-blue-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">金流區塊 — 自動銷帳上傳查詢</h3>
+          </div>
+          <span id="p2-cashflow-count" class="text-xs font-medium bg-white/15 px-3 py-1 rounded-full">0 組批次</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-indigo-50/70 text-slate-700 border-b border-indigo-100 text-xs uppercase">
+                <th class="py-3 px-4 font-bold">通路</th>
+                <th class="py-3 px-4 font-bold">代號</th>
+                <th class="py-3 px-4 font-bold">銷帳日期</th>
+                <th class="py-3 px-4 font-bold num-col">筆數</th>
+                <th class="py-3 px-4 font-bold num-col">金額</th>
+                <th class="py-3 px-4 font-bold text-center">合併列印</th>
+                <th class="py-3 px-4 font-bold text-center">調帳</th>
+              </tr>
+            </thead>
+            <tbody id="p2-cashflow-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 區塊 2：撥款平台 - 校務 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-emerald-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">校務區塊 — 自動銷帳上傳查詢</h3>
+          </div>
+          <span id="p2-school-count" class="text-xs font-medium bg-white/15 px-3 py-1 rounded-full">0 組批次</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-emerald-50/70 text-slate-700 border-b border-emerald-100 text-xs uppercase">
+                <th class="py-3 px-4 font-bold">通路</th>
+                <th class="py-3 px-4 font-bold">代號</th>
+                <th class="py-3 px-4 font-bold">銷帳日期</th>
+                <th class="py-3 px-4 font-bold num-col">筆數</th>
+                <th class="py-3 px-4 font-bold num-col">金額</th>
+                <th class="py-3 px-4 font-bold text-center">合併列印</th>
+                <th class="py-3 px-4 font-bold text-center">調帳</th>
+              </tr>
+            </thead>
+            <tbody id="p2-school-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 第二頁：旬結代號獨立區塊 (僅在選擇「另外獨立區塊顯示及計算」時顯示) -->
+      <div id="p2-xunjie-wrapper" class="hidden space-y-6 pt-2">
+        <div class="flex items-center gap-2 px-1">
+          <span class="w-2.5 h-6 rounded-full bg-amber-500 inline-block"></span>
+          <h3 class="text-base font-bold text-slate-900">旬結超商代號獨立區塊（TXM / 6TA~6TK / 64Z）— 自動銷帳上傳查詢</h3>
+        </div>
+
+        <!-- 旬結獨立區塊 1：金流 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-600 to-orange-600 px-5 py-3 flex items-center justify-between text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜金流</span>
+              <h4 class="text-sm sm:text-base font-bold">金流區塊（旬結代號）— 自動銷帳上傳查詢</h4>
+            </div>
+            <span id="p2-xunjie-cashflow-count" class="text-xs font-medium bg-white/15 px-3 py-1 rounded-full">0 組批次</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-amber-50/80 text-slate-700 border-b border-amber-100 text-xs uppercase">
+                  <th class="py-3 px-4 font-bold">通路</th>
+                  <th class="py-3 px-4 font-bold">代號</th>
+                  <th class="py-3 px-4 font-bold">銷帳日期</th>
+                  <th class="py-3 px-4 font-bold num-col">筆數</th>
+                  <th class="py-3 px-4 font-bold num-col">金額</th>
+                  <th class="py-3 px-4 font-bold text-center">合併列印</th>
+                  <th class="py-3 px-4 font-bold text-center">調帳</th>
+                </tr>
+              </thead>
+              <tbody id="p2-xunjie-cashflow-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 旬結獨立區塊 2：校務 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-700 to-yellow-600 px-5 py-3 flex items-center justify-between text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜校務</span>
+              <h4 class="text-sm sm:text-base font-bold">校務區塊（旬結代號）— 自動銷帳上傳查詢</h4>
+            </div>
+            <span id="p2-xunjie-school-count" class="text-xs font-medium bg-white/15 px-3 py-1 rounded-full">0 組批次</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-amber-50/80 text-slate-700 border-b border-amber-100 text-xs uppercase">
+                  <th class="py-3 px-4 font-bold">通路</th>
+                  <th class="py-3 px-4 font-bold">代號</th>
+                  <th class="py-3 px-4 font-bold">銷帳日期</th>
+                  <th class="py-3 px-4 font-bold num-col">筆數</th>
+                  <th class="py-3 px-4 font-bold num-col">金額</th>
+                  <th class="py-3 px-4 font-bold text-center">合併列印</th>
+                  <th class="py-3 px-4 font-bold text-center">調帳</th>
+                </tr>
+              </thead>
+              <tbody id="p2-xunjie-school-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 第三頁（原第二頁順延）：通路日結報表 -->
+    <!-- =================================================================== -->
+    <div id="page-3" class="page-view hidden space-y-6">
+      <!-- 區塊 1：撥款平台 - 金流 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-indigo-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-indigo-600 to-blue-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">金流區塊 — 通路日結報表</h3>
+          </div>
+          <span class="text-xs text-indigo-100">群組條件：統一編號 + 客戶名稱 + 企業編號 + 通路 + 代號 + 銷帳日期</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-indigo-50/70 text-slate-700 border-b border-indigo-100 text-xs">
+                <th class="py-3 px-3 font-bold whitespace-nowrap">統一編號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">客戶名稱</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">企業編號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">通路</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">代號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">銷帳日期</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">筆數</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">繳費金額</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">通路手續費</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行手續費</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行拆帳</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">入帳金額</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">撥款金額</th>
+              </tr>
+            </thead>
+            <tbody id="p3-cashflow-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="p3-cashflow-tfoot" class="bg-indigo-50/90 font-bold text-slate-900 border-t-2 border-indigo-200"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- 區塊 2：撥款平台 - 校務 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-emerald-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">校務區塊 — 通路日結報表</h3>
+          </div>
+          <span class="text-xs text-emerald-100">群組條件：統一編號 + 客戶名稱 + 企業編號 + 通路 + 代號 + 銷帳日期</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-emerald-50/70 text-slate-700 border-b border-emerald-100 text-xs">
+                <th class="py-3 px-3 font-bold whitespace-nowrap">統一編號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">客戶名稱</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">企業編號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">通路</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">代號</th>
+                <th class="py-3 px-3 font-bold whitespace-nowrap">銷帳日期</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">筆數</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">繳費金額</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">通路手續費</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行手續費</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行拆帳</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">入帳金額</th>
+                <th class="py-3 px-3 font-bold num-col whitespace-nowrap">撥款金額</th>
+              </tr>
+            </thead>
+            <tbody id="p3-school-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="p3-school-tfoot" class="bg-emerald-50/90 font-bold text-slate-900 border-t-2 border-emerald-200"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- 第三頁：旬結代號獨立區塊 -->
+      <div id="p3-xunjie-wrapper" class="hidden space-y-6 pt-2">
+        <div class="flex items-center gap-2 px-1">
+          <span class="w-2.5 h-6 rounded-full bg-amber-500 inline-block"></span>
+          <h3 class="text-base font-bold text-slate-900">旬結超商代號獨立區塊（TXM / 6TA~6TK / 64Z）— 通路日結報表</h3>
+        </div>
+
+        <!-- 旬結獨立區塊 1：金流 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-600 to-orange-600 px-5 py-3 flex items-center justify-between text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜金流</span>
+              <h4 class="text-sm sm:text-base font-bold">金流區塊（旬結代號）— 通路日結報表</h4>
+            </div>
+            <span class="text-xs text-amber-100">依銷帳日期獨立計算</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-amber-50/80 text-slate-700 border-b border-amber-100 text-xs">
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">統一編號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">客戶名稱</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">企業編號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">通路</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">代號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">銷帳日期</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">筆數</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">繳費金額</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">通路手續費</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行手續費</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行拆帳</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">入帳金額</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">撥款金額</th>
+                </tr>
+              </thead>
+              <tbody id="p3-xunjie-cashflow-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="p3-xunjie-cashflow-tfoot" class="bg-amber-50/90 font-bold text-slate-900 border-t-2 border-amber-200"></tfoot>
+            </table>
+          </div>
+        </section>
+
+        <!-- 旬結獨立區塊 2：校務 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-700 to-yellow-600 px-5 py-3 flex items-center justify-between text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜校務</span>
+              <h4 class="text-sm sm:text-base font-bold">校務區塊（旬結代號）— 通路日結報表</h4>
+            </div>
+            <span class="text-xs text-amber-100">依銷帳日期獨立計算</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-amber-50/80 text-slate-700 border-b border-amber-100 text-xs">
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">統一編號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">客戶名稱</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">企業編號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">通路</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">代號</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">銷帳日期</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">筆數</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">繳費金額</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">通路手續費</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行手續費</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">本行拆帳</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">入帳金額</th>
+                  <th class="py-3 px-3 font-bold num-col whitespace-nowrap">撥款金額</th>
+                </tr>
+              </thead>
+              <tbody id="p3-xunjie-school-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="p3-xunjie-school-tfoot" class="bg-amber-50/90 font-bold text-slate-900 border-t-2 border-amber-200"></tfoot>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 第四頁（原第三頁順延）：整批撥款申請 -->
+    <!-- =================================================================== -->
+    <div id="page-4" class="page-view hidden space-y-6">
+      <!-- 區塊 1：撥款平台 - 金流 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-indigo-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-indigo-600 to-blue-600 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">金流區塊 — 整批撥款申請</h3>
+          </div>
+          <span class="text-xs text-indigo-100">同通路 + 同銷帳日期獨立成區（郵局依實際代號自動拆區）</span>
+        </div>
+        <div id="p4-cashflow-grid" class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50/50"></div>
+      </section>
+
+      <!-- 區塊 2：撥款平台 - 校務 -->
+      <section class="bg-white rounded-2xl shadow-sm border border-emerald-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-white">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">撥款平台</span>
+            <h3 class="text-base sm:text-lg font-bold">校務區塊 — 整批撥款申請</h3>
+          </div>
+          <span class="text-xs text-emerald-100">同通路 + 同銷帳日期獨立成區（郵局依實際代號自動拆區）</span>
+        </div>
+        <div id="p4-school-grid" class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50/50"></div>
+      </section>
+
+      <!-- 第四頁：旬結代號獨立區塊 -->
+      <div id="p4-xunjie-wrapper" class="hidden space-y-6 pt-2">
+        <div class="flex items-center gap-2 px-1">
+          <span class="w-2.5 h-6 rounded-full bg-amber-500 inline-block"></span>
+          <h3 class="text-base font-bold text-slate-900">旬結超商代號獨立區塊（TXM / 6TA~6TK / 64Z）— 整批撥款申請</h3>
+        </div>
+
+        <!-- 旬結獨立區塊 1：金流 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-600 to-orange-600 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜金流</span>
+              <h4 class="text-sm sm:text-base font-bold">金流區塊（旬結代號）— 整批撥款申請</h4>
+            </div>
+            <span class="text-xs text-amber-100">同通路 + 同銷帳日期獨立成區</span>
+          </div>
+          <div id="p4-xunjie-cashflow-grid" class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-amber-50/30"></div>
+        </section>
+
+        <!-- 旬結獨立區塊 2：校務 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-amber-300 overflow-hidden">
+          <div class="bg-gradient-to-r from-amber-700 to-yellow-600 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-white">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 rounded-md bg-white/20 text-xs font-bold tracking-wider">旬結獨立｜校務</span>
+              <h4 class="text-sm sm:text-base font-bold">校務區塊（旬結代號）— 整批撥款申請</h4>
+            </div>
+            <span class="text-xs text-amber-100">同通路 + 同銷帳日期獨立成區</span>
+          </div>
+          <div id="p4-xunjie-school-grid" class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-amber-50/30"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 第五頁（原第四頁順延）：計算公式對照表 -->
+    <!-- =================================================================== -->
+    <div id="page-5" class="page-view hidden space-y-6">
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-slate-800 px-5 py-4 text-white">
+          <h3 class="text-base sm:text-lg font-bold">核心帳務計算公式對照表（8 大通路 × 3 種手續費收取規則）</h3>
+          <p class="text-xs text-slate-300 mt-1">系統所有頁面之「入帳金額」、「撥款金額」、「補貼通路費 / 貼補通路費」、「手續費」及「代收手續費」皆嚴格依據下表邏輯運算。</p>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs">
+                <th class="py-3.5 px-4 font-bold">適用通路</th>
+                <th class="py-3.5 px-4 font-bold">手續費收取規則</th>
+                <th class="py-3.5 px-4 font-bold">入帳金額</th>
+                <th class="py-3.5 px-4 font-bold">撥款金額</th>
+                <th class="py-3.5 px-4 font-bold">補貼通路費 / 貼補通路費</th>
+                <th class="py-3.5 px-4 font-bold">手續費 (合併列印)</th>
+                <th class="py-3.5 px-4 font-bold">代收手續費 (整批撥款)</th>
+                <th class="py-3.5 px-4 font-bold">代收款項 / 繳款金額</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-800">
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold text-indigo-700">中信i繳費</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold">不限 (I / B / E / 空白)</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額（其餘相關費用欄位皆為 0）</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold">統一、全家、萊爾富、OK、農金、eFCS</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">E外加</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold">統一、全家、萊爾富、OK、農金、eFCS</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-xs font-semibold">I內含</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs text-blue-700 font-semibold">= 繳費金額 - 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-emerald-700 font-semibold">= 入帳金額 - 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 通路手續費 + 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold">統一、全家、萊爾富、OK、農金、eFCS</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs font-semibold">B內含</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs text-blue-700 font-semibold">= 繳費金額 - 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-emerald-700 font-semibold">= 繳費金額 - 通路手續費 + 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-purple-700 font-semibold">= 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold text-emerald-700">郵局</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 text-xs font-semibold">I內含 或 E外加</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs text-blue-700 font-semibold">= 繳費金額 - 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-emerald-700 font-semibold">= 入帳金額 - 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-slate-500">0</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 通路手續費 + 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3.5 px-4 font-bold text-emerald-700">郵局</td>
+                <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs font-semibold">B內含</span></td>
+                <td class="py-3.5 px-4 font-mono text-xs text-blue-700 font-semibold">= 繳費金額 - 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-emerald-700 font-semibold">= 入帳金額 + 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs text-purple-700 font-semibold">= 通路手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 通路手續費 + 本行手續費</td>
+                <td class="py-3.5 px-4 font-mono text-xs">= 繳費金額</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 互動式公式試算驗算器 -->
+        <div class="p-5 bg-slate-50 border-t border-slate-200">
+          <h4 class="text-sm font-bold text-slate-800 mb-3">單筆公式即時驗算器</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">通路</label>
+              <select id="sim-channel" onchange="runFormulaSimulator()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="統一">統一</option>
+                <option value="全家">全家</option>
+                <option value="萊爾富">萊爾富</option>
+                <option value="OK">OK</option>
+                <option value="農金">農金</option>
+                <option value="郵局">郵局</option>
+                <option value="eFCS">eFCS</option>
+                <option value="中信i繳費">中信i繳費</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">手續費收取規則</label>
+              <select id="sim-rule" onchange="runFormulaSimulator()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="I內含">I內含</option>
+                <option value="B內含">B內含</option>
+                <option value="E外加">E外加</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">繳費金額</label>
+              <input type="number" id="sim-amount" value="1000" oninput="runFormulaSimulator()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm num-col" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">通路手續費</label>
+              <input type="number" id="sim-ch-fee" value="10" oninput="runFormulaSimulator()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm num-col" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">本行手續費</label>
+              <input type="number" id="sim-bk-fee" value="5" oninput="runFormulaSimulator()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm num-col" />
+            </div>
+          </div>
+          <div id="sim-result" class="mt-4 grid grid-cols-2 sm:grid-cols-6 gap-2.5"></div>
+        </div>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 彈跳視窗 1：合併列印 Modal -->
+  <!-- ===================================================================== -->
+  <div id="modal-merge-print" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+    <div id="print-area" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 bg-slate-800 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold">合併列印明細報表</h3>
+          <p id="mp-subtitle" class="text-xs text-slate-300 mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <button type="button" onclick="window.print()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs sm:text-sm font-semibold text-white transition cursor-pointer">
+            列印此報表
+          </button>
+          <button type="button" onclick="closeModal('modal-merge-print')" class="p-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition cursor-pointer" aria-label="關閉">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal Body: 上下兩張表格 -->
+      <div class="p-5 overflow-y-auto space-y-6">
+        <!-- 上表：補貼通路費、代收本金 -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="bg-indigo-50 px-4 py-2.5 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h4 class="font-bold text-indigo-950 text-sm">上表：補貼通路費、代收本金</h4>
+            <span class="text-xs text-indigo-700">群組條件：通路 + 代號 + 銷帳日期 + 分行代號 + 入帳帳號</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-700 border-b border-slate-200 text-xs">
+                  <th class="py-2.5 px-3 font-bold">分行代號</th>
+                  <th class="py-2.5 px-3 font-bold">入帳帳號</th>
+                  <th class="py-2.5 px-3 font-bold num-col">筆數</th>
+                  <th class="py-2.5 px-3 font-bold num-col">金額</th>
+                  <th class="py-2.5 px-3 font-bold num-col">手續費</th>
+                  <th class="py-2.5 px-3 font-bold num-col">入帳金額</th>
+                  <th class="py-2.5 px-3 font-bold num-col">補貼通路費</th>
+                  <th class="py-2.5 px-3 font-bold num-col">撥款金額</th>
+                </tr>
+              </thead>
+              <tbody id="mp-top-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 下表：代收手續費 -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="bg-emerald-50 px-4 py-2.5 border-b border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h4 class="font-bold text-emerald-950 text-sm">下表：代收手續費</h4>
+            <span class="text-xs text-emerald-700">群組條件：通路 + 代號 + 銷帳日期 + 分行代號 + 統一編號 + 客戶名稱</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-700 border-b border-slate-200 text-xs">
+                  <th class="py-2.5 px-3 font-bold">分行代號</th>
+                  <th class="py-2.5 px-3 font-bold">統一編號</th>
+                  <th class="py-2.5 px-3 font-bold">客戶名稱</th>
+                  <th class="py-2.5 px-3 font-bold num-col">筆數</th>
+                  <th class="py-2.5 px-3 font-bold num-col">金額</th>
+                  <th class="py-2.5 px-3 font-bold num-col">手續費</th>
+                  <th class="py-2.5 px-3 font-bold num-col">入帳金額</th>
+                  <th class="py-2.5 px-3 font-bold num-col">補貼通路費</th>
+                  <th class="py-2.5 px-3 font-bold num-col">撥款金額</th>
+                </tr>
+              </thead>
+              <tbody id="mp-bottom-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈跳視窗 2：調帳 Modal (新增單筆保留狀態 + 既有獨立金額試算) -->
+  <!-- ===================================================================== -->
+  <div id="modal-adjust" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 bg-slate-800 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold">單筆明細調帳檢視</h3>
+          <p id="adj-subtitle" class="text-xs text-slate-300 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-adjust')" class="p-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition cursor-pointer" aria-label="關閉">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- 調帳控制列與隔離提示 -->
+      <div class="px-5 py-3.5 bg-amber-50 border-b border-amber-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="text-xs text-amber-900 space-y-1">
+          <div><span class="font-bold">保留狀態說明：</span>勾選「保留」之交易資料會即時儲存，且<span class="font-bold underline">不納入後續任何計算</span>（包含合併列印、日結報表與整批撥款申請）。</div>
+          <div><span class="font-bold">試算隔離提示：</span>右側三顆試算按鈕僅針對本視窗明細進行即時金額重算，不會覆寫原始金額。</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" id="btn-adj-no-deduct" onclick="applyAdjustmentMode('NO_DEDUCT')" class="px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-300 hover:bg-slate-100">
+            不扣除通路手續費
+          </button>
+          <button type="button" id="btn-adj-deduct" onclick="applyAdjustmentMode('DEDUCT')" class="px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-300 hover:bg-slate-100">
+            扣除通路手續費
+          </button>
+          <button type="button" id="btn-adj-default" onclick="applyAdjustmentMode('DEFAULT')" class="px-2.5 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 underline cursor-pointer">
+            恢復原公式
+          </button>
+        </div>
+      </div>
+
+      <!-- 逐筆明細表格（新增首欄「保留」） -->
+      <div class="p-5 overflow-y-auto flex-1">
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs">
+                  <th class="py-3 px-3 font-bold text-center w-24">保留</th>
+                  <th class="py-3 px-4 font-bold">銷帳編號</th>
+                  <th class="py-3 px-4 font-bold">繳款日</th>
+                  <th class="py-3 px-4 font-bold num-col">繳款金額</th>
+                  <th class="py-3 px-4 font-bold num-col">入帳金額</th>
+                  <th class="py-3 px-4 font-bold num-col">本行手續費</th>
+                </tr>
+              </thead>
+              <tbody id="adj-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="adj-tfoot" class="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈跳視窗 3：非標準 Excel 智慧欄位映射轉換精靈 Modal -->
+  <!-- ===================================================================== -->
+  <div id="modal-excel-mapper" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-indigo-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold">智慧 Excel 欄位映射與格式轉換精靈</h3>
+          <p class="text-xs text-indigo-200 mt-0.5">偵測到上傳檔案為非標準欄位順序或包含額外欄位，請確認以下 22 個標準欄位與選填「銷帳檢視」之對應關係（非「統一、全家、萊爾富、OK、農金、郵局、中信i繳費、eFCS」之通路將自動剔除）：</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-excel-mapper')" class="p-1.5 rounded-lg bg-indigo-800 hover:bg-indigo-700 text-indigo-200 transition cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-3 text-xs text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+          <span id="mapper-file-info" class="font-semibold">檔案資訊載入中...</span>
+          <span>系統已自動比對相似欄位名稱與全格式日期（西元/民國/序列值/月日），轉換時將自動套用核心公式重算金額。</span>
+        </div>
+
+        <div id="mapper-fields-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <button type="button" onclick="closeModal('modal-excel-mapper')" class="px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer">
+          取消
+        </button>
+        <button type="button" onclick="confirmMappedExcelImport()" class="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm cursor-pointer">
+          轉換為標準格式並匯入
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈跳視窗 4：Excel 匯入 / 轉換 / 匯出失敗診斷與調整建議 Modal -->
+  <!-- ===================================================================== -->
+  <div id="modal-error-report" class="fixed inset-0 z-50 hidden bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white rounded-2xl shadow-2xl border border-rose-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+          </div>
+          <div>
+            <h3 id="err-modal-title" class="text-base sm:text-lg font-bold">Excel 作業失敗診斷報告</h3>
+            <p id="err-modal-subtitle" class="text-xs text-rose-100 mt-0.5">請依據下方失敗原因與調整建議修正後重新操作</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-error-report')" class="p-1.5 rounded-lg bg-rose-800 hover:bg-rose-600 text-rose-100 transition cursor-pointer" aria-label="關閉">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <!-- 失敗原因區塊 -->
+        <div class="bg-rose-50 border border-rose-200 rounded-xl p-4">
+          <div class="flex items-center gap-2 text-rose-800 font-bold text-sm mb-1.5">
+            <span class="px-2 py-0.5 rounded bg-rose-600 text-white text-xs">失敗原因</span>
+            <span id="err-reason-headline">檔案資料驗證未通過</span>
+          </div>
+          <p id="err-reason-detail" class="text-xs sm:text-sm text-rose-900 leading-relaxed"></p>
+        </div>
+
+        <!-- 需要明確調整的地方清單 -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="bg-amber-50 px-4 py-2.5 border-b border-amber-200 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-amber-600 text-white text-xs font-bold">需要明確調整的地方</span>
+              <span id="err-items-count" class="text-xs font-semibold text-amber-900">共 0 項待修正</span>
+            </div>
+            <button type="button" onclick="copyErrorDiagnosticText()" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition cursor-pointer">
+              複製調整清單
+            </button>
+          </div>
+          <div id="err-items-list" class="divide-y divide-slate-100 max-h-72 overflow-y-auto bg-white"></div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+        <button type="button" onclick="closeModal('modal-error-report')" class="px-5 py-2 rounded-xl text-sm font-bold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">
+          我已了解，前往調整
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知提示框 (取代 alert()) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 核心邏輯與互動腳本 -->
+  <!-- ===================================================================== -->
+  <script>
+    /**
+     * 22 個標準 Excel 欄位順序定義 (依據 SRS v1.1 第 1.1 節，SRS v1.2 維持不變)
+     */
+    const STANDARD_COLUMNS = [
+      '產單方式', '客戶類型', '撥款平台', '統一編號', '客戶名稱', '企業編號',
+      '通路', '超商代號', '郵局代號', '手續費收取規則', '銷帳編號', '繳費金額',
+      '繳費日期', '銷帳日期', '入帳日期', '通路手續費', '本行手續費', '本行拆帳',
+      '入帳金額', '撥款金額', '分行代號', '入帳帳號'
+    ];
+
+    /**
+     * SRS v1.2 新增之銷帳檢視欄位（匯入可選、畫面強制新增顯示、匯出附加為第 23 欄）
+     */
+    const REVIEW_COL_NAME = '銷帳檢視';
+    const MAPPER_COLUMNS = [...STANDARD_COLUMNS, REVIEW_COL_NAME];
+    const EXPORT_COLUMNS = [...STANDARD_COLUMNS, REVIEW_COL_NAME];
+
+    const VALID_PLATFORMS = ['金流', '校務'];
+    // 匯入時保留以下 8 種指定通路（包含「農金」），其餘非指定通路自動剔除
+    const ALLOWED_IMPORT_CHANNELS = ['統一', '全家', '萊爾富', 'OK', '農金', '郵局', '中信i繳費', 'eFCS'];
+    // 旬結超商代號清單（已去重整理）
+    const XUNJIE_STORE_CODES = ['TXM', '6TA', '6TC', '6TD', '6TE', '6TG', '6TH', '6TI', '6TJ', '6TK', '64Z'];
+    const VALID_RULES = ['I內含', 'B內含', 'E外加'];
+    const DATE_FIELDS = ['繳費日期', '銷帳日期', '入帳日期'];
+    const NUMERIC_FIELDS = ['繳費金額', '通路手續費', '本行手續費', '本行拆帳', '入帳金額', '撥款金額'];
+    const FORMULA_BASE_NUMERIC_FIELDS = ['繳費金額', '通路手續費', '本行手續費', '本行拆帳'];
+    const REQUIRED_MAPPING_FIELDS = ['撥款平台', '通路', '繳費金額', '銷帳日期'];
+
+    /**
+     * 全域系統狀態
+     */
+    let rawRecords = [];
+    let currentTab = 1;
+    let adjustModalState = {
+      records: [],
+      mode: 'DEFAULT', // 'DEFAULT' | 'NO_DEDUCT' | 'DEDUCT'
+      platform: '',
+      channel: '',
+      code: '',
+      writeOffDate: '',
+      scope: 'ALL'
+    };
+    let pendingParsedRows = [];
+    let pendingFileName = '';
+    let latestErrorReportText = '';
+
+    /**
+     * =====================================================================
+     * 基礎工具函式
+     * =====================================================================
+     */
+    function toNum(val) {
+      if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+      if (val === null || val === undefined) return 0;
+      const cleaned = String(val).replace(/,/g, '').trim();
+      if (cleaned === '') return 0;
+      const n = Number(cleaned);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    function formatMoney(num) {
+      const n = toNum(num);
+      return n.toLocaleString('zh-TW', {
+        minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * 顯示底部 Toast 通知 (取代 alert())
+     */
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const colors = {
+        success: 'bg-emerald-700 text-white border-emerald-500',
+        error: 'bg-rose-700 text-white border-rose-500',
+        info: 'bg-slate-800 text-white border-slate-600'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto max-w-md px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 4200);
+    }
+
+    /**
+     * 開啟 Excel 異常診斷與調整建議視窗
+     */
+    function showErrorReportModal({ title, subtitle, headline, detail, items }) {
+      document.getElementById('err-modal-title').textContent = title || 'Excel 作業失敗診斷報告';
+      document.getElementById('err-modal-subtitle').textContent = subtitle || '請依據下方失敗原因與調整建議修正後重新操作';
+      document.getElementById('err-reason-headline').textContent = headline || '資料驗證未通過';
+      document.getElementById('err-reason-detail').textContent = detail || '';
+
+      const safeItems = Array.isArray(items) ? items : [];
+      document.getElementById('err-items-count').textContent = `共 ${safeItems.length} 項待修正`;
+
+      const listEl = document.getElementById('err-items-list');
+      if (safeItems.length === 0) {
+        listEl.innerHTML = `<div class="p-4 text-xs text-slate-500">無詳細項目</div>`;
+      } else {
+        listEl.innerHTML = safeItems.map((it, i) => `
+          <div class="p-3.5 hover:bg-slate-50 text-xs sm:text-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <span class="font-bold text-slate-900">${i + 1}. ${escapeHtml(it.location || '檔案位置')}</span>
+              ${it.badValue !== undefined ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-xs">目前值：${escapeHtml(it.badValue)}</span>` : ''}
+            </div>
+            <p class="text-slate-700 leading-relaxed">👉 調整方式：${escapeHtml(it.suggestion || '')}</p>
+          </div>
+        `).join('');
+      }
+
+      latestErrorReportText = [
+        `【${title || 'Excel 作業失敗診斷報告'}】`,
+        subtitle ? `對象：${subtitle}` : '',
+        `失敗原因：${headline || ''}`,
+        detail ? `說明：${detail}` : '',
+        '--- 需要明確調整的地方 ---',
+        ...safeItems.map((it, i) =>
+          `${i + 1}. [${it.location || ''}]${it.badValue !== undefined ? ` (目前值: ${it.badValue})` : ''} -> ${it.suggestion || ''}`
+        )
+      ].filter(Boolean).join('\n');
+
+      openModal('modal-error-report');
+    }
+
+    /**
+     * 複製診斷報告清單至剪貼簿 (使用 document.execCommand 相容 iframe 環境)
+     */
+    function copyErrorDiagnosticText() {
+      if (!latestErrorReportText) return;
+      const textarea = document.createElement('textarea');
+      textarea.value = latestErrorReportText;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('已複製調整清單至剪貼簿！', 'success');
+      } catch (e) {
+        showToast('複製失敗，請手動選取文字複製', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    /**
+     * =====================================================================
+     * SRS v1.2 狀態排除判斷與「銷帳檢視」正規化
+     * =====================================================================
+     */
+    function normalizeReviewStatus(rawVal) {
+      const s = String(rawVal ?? '').trim();
+      if (s === '') {
+        return { valid: true, value: '' };
+      }
+      const upper = s.toUpperCase();
+      if (['完成', '成功', '已完成'].includes(s) || upper === 'OK') {
+        return { valid: true, value: '完成' };
+      }
+      if (['失敗', '未完成', '異常'].includes(s) || upper === 'NG') {
+        return { valid: true, value: '失敗' };
+      }
+      return {
+        valid: false,
+        error: `無法辨識「銷帳檢視」狀態值「${s}」（僅允許填入「完成」、「失敗」或留空；亦支援成功/OK/已完成、未完成/異常/NG）`
+      };
+    }
+
+    function isFailedRecord(row) {
+      return row[REVIEW_COL_NAME] === '失敗';
+    }
+
+    function isHeldRecord(row) {
+      return row._isHeld === true;
+    }
+
+    /**
+     * 排除銷帳檢視＝「失敗」（供第 2 頁自動銷帳上傳查詢批次列表與調帳視窗使用）
+     */
+    function getNonFailedRecords(records) {
+      return records.filter(r => !isFailedRecord(r));
+    }
+
+    /**
+     * 排除銷帳檢視＝「失敗」且排除調帳＝「保留」（供合併列印、第 3 頁通路日結報表、第 4 頁整批撥款申請使用）
+     */
+    function getEffectiveRecords(records) {
+      return records.filter(r => !isFailedRecord(r) && !isHeldRecord(r));
+    }
+
+    /**
+     * =====================================================================
+     * 全格式日期智慧解析引擎 (支援 Excel 序列值、西元年、民國年、月日、時間戳記等)
+     * =====================================================================
+     */
+    function parseAndNormalizeExcelDate(rawVal) {
+      if (rawVal === null || rawVal === undefined) {
+        return { valid: false, error: '日期不可為空' };
+      }
+
+      // 1. JS Date 物件
+      if (rawVal instanceof Date) {
+        if (isNaN(rawVal.getTime())) {
+          return { valid: false, error: '無效的日期物件' };
+        }
+        return {
+          valid: true,
+          value: `${rawVal.getFullYear()}/${pad2(rawVal.getMonth() + 1)}/${pad2(rawVal.getDate())}`
+        };
+      }
+
+      // 2. 純數字或數字字串 (可能是 Excel 日期序列值、8碼西元年 YYYYMMDD、7碼民國年 YYYMMDD、4碼月日 MMDD)
+      const strRaw = String(rawVal).trim();
+      if (strRaw === '') {
+        return { valid: false, error: '日期不可為空' };
+      }
+
+      if (/^\d+(\.\d+)?$/.test(strRaw)) {
+        const num = Number(strRaw);
+        const intPart = Math.floor(num);
+
+        // 8 碼純數字 YYYYMMDD (例如 20261127)
+        if (/^\d{8}$/.test(String(intPart))) {
+          const s = String(intPart);
+          const y = Number(s.slice(0, 4));
+          const m = Number(s.slice(4, 6));
+          const d = Number(s.slice(6, 8));
+          if (isValidCalendarDate(y, m, d)) {
+            return { valid: true, value: `${y}/${pad2(m)}/${pad2(d)}` };
+          }
+          return { valid: false, error: `日期數字「${strRaw}」的月份或日期不合法` };
+        }
+
+        // 7 碼純數字民國年 YYYMMDD (例如 1151127 -> 2026/11/27)
+        if (/^\d{7}$/.test(String(intPart))) {
+          const s = String(intPart);
+          const rocY = Number(s.slice(0, 3));
+          const y = rocY + 1911;
+          const m = Number(s.slice(3, 5));
+          const d = Number(s.slice(5, 7));
+          if (rocY >= 1 && isValidCalendarDate(y, m, d)) {
+            return { valid: true, value: `${y}/${pad2(m)}/${pad2(d)}` };
+          }
+          return { valid: false, error: `民國日期「${strRaw}」的月份或日期不合法` };
+        }
+
+        // 4 碼純數字月日 MMDD (例如 1127 -> 11/27)
+        if (/^\d{4}$/.test(String(intPart))) {
+          const s = String(intPart);
+          const m = Number(s.slice(0, 2));
+          const d = Number(s.slice(2, 4));
+          if (isValidCalendarDate(2024, m, d)) {
+            return { valid: true, value: `${pad2(m)}/${pad2(d)}` };
+          }
+        }
+
+        // Excel 日期序列值 (通常落在 1 ~ 2958465 之間，1899-12-30 為基準)
+        if (intPart >= 1 && intPart <= 2958465) {
+          const utcDays = intPart - 25569; // 1970-01-01 為 25569
+          const dateObj = new Date(Math.round(utcDays * 86400 * 1000));
+          if (!isNaN(dateObj.getTime())) {
+            const y = dateObj.getUTCFullYear();
+            const m = dateObj.getUTCMonth() + 1;
+            const d = dateObj.getUTCDate();
+            return { valid: true, value: `${y}/${pad2(m)}/${pad2(d)}` };
+          }
+        }
+
+        return { valid: false, error: `無法辨識的日期數值「${strRaw}」` };
+      }
+
+      // 3. 去除後方時分秒時間戳記與星期文字 (例如 "2026/11/27 09:30:00"、"2026-11-27T00:00:00Z")
+      const cleaned = strRaw
+        .replace(/^民國\s*/i, '')
+        .replace(/[T\s]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i, '')
+        .trim();
+
+      // 4. 匹配「年月日」或分隔符號 (/, -, .) 之完整日期：YYYY/M/D 或 YYY/M/D (民國年)
+      const fullMatch = cleaned.match(/^(\d{2,4})\s*[\/\-\.年]\s*(\d{1,2})\s*[\/\-\.月]\s*(\d{1,2})\s*日?$/);
+      if (fullMatch) {
+        let y = Number(fullMatch[1]);
+        const m = Number(fullMatch[2]);
+        const d = Number(fullMatch[3]);
+        if (y < 1911) {
+          y += 1911; // 民國年轉西元年
+        }
+        if (isValidCalendarDate(y, m, d)) {
+          return { valid: true, value: `${y}/${pad2(m)}/${pad2(d)}` };
+        }
+        return { valid: false, error: `日期「${strRaw}」不存在（請確認該月份天數是否正確）` };
+      }
+
+      // 5. 匹配美式/歐式 M/D/YYYY 或 D/M/YYYY
+      const mdyMatch = cleaned.match(/^(\d{1,2})\s*[\/\-\.]\s*(\d{1,2})\s*[\/\-\.]\s*(\d{4})$/);
+      if (mdyMatch) {
+        const p1 = Number(mdyMatch[1]);
+        const p2 = Number(mdyMatch[2]);
+        const y = Number(mdyMatch[3]);
+        if (isValidCalendarDate(y, p1, p2)) {
+          return { valid: true, value: `${y}/${pad2(p1)}/${pad2(p2)}` };
+        }
+        if (isValidCalendarDate(y, p2, p1)) {
+          return { valid: true, value: `${y}/${pad2(p2)}/${pad2(p1)}` };
+        }
+        return { valid: false, error: `日期「${strRaw}」無法對應有效年月日` };
+      }
+
+      // 6. 匹配「月日」簡寫格式：11/27、11-27、11.27、11月27日
+      const mdMatch = cleaned.match(/^(\d{1,2})\s*[\/\-\.月]\s*(\d{1,2})\s*日?$/);
+      if (mdMatch) {
+        const m = Number(mdMatch[1]);
+        const d = Number(mdMatch[2]);
+        if (isValidCalendarDate(2024, m, d)) {
+          return { valid: true, value: `${pad2(m)}/${pad2(d)}` };
+        }
+        return { valid: false, error: `月日「${strRaw}」的月份或日期超出合法範圍` };
+      }
+
+      // 7. 最後嘗試原生 Date.parse (如 "Nov 27, 2026")
+      const fallbackTs = Date.parse(cleaned);
+      if (!isNaN(fallbackTs)) {
+        const dObj = new Date(fallbackTs);
+        return {
+          valid: true,
+          value: `${dObj.getFullYear()}/${pad2(dObj.getMonth() + 1)}/${pad2(dObj.getDate())}`
+        };
+      }
+
+      return {
+        valid: false,
+        error: `無法辨識日期格式「${strRaw}」（支援西元年如 2026/11/27、民國年如 115/11/27、月日如 11/27 或 Excel 日期序列值）`
+      };
+    }
+
+    function isValidCalendarDate(year, month, day) {
+      if (year < 1912 || year > 2199) return false;
+      if (month < 1 || month > 12) return false;
+      if (day < 1 || day > 31) return false;
+      const dt = new Date(year, month - 1, day);
+      return dt.getFullYear() === year && (dt.getMonth() + 1) === month && dt.getDate() === day;
+    }
+
+    /**
+     * =====================================================================
+     * Excel 匯入、智慧欄位映射轉換與匯出
+     * =====================================================================
+     */
+    function triggerExcelUpload() {
+      const input = document.getElementById('excel-file-input');
+      if (input) {
+        input.value = '';
+        input.click();
+      }
+    }
+
+    function handleExcelFileSelected(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const fileName = file.name;
+      if (!/\.(xlsx|xls|csv)$/i.test(fileName)) {
+        showErrorReportModal({
+          title: 'Excel 匯入失敗 — 檔案副檔名不符',
+          subtitle: `上傳檔案：${fileName}`,
+          headline: '僅支援 .xlsx、.xls 或 .csv 格式的試算表檔案',
+          detail: '您選擇的檔案格式並非 Excel 試算表，系統無法解析工作表欄位。',
+          items: [
+            {
+              location: '上傳檔案格式',
+              badValue: fileName,
+              suggestion: '請將檔案另存新檔為「Excel 活頁簿 (*.xlsx)」後再重新上傳。'
+            }
+          ]
+        });
+        return;
+      }
+
+      if (typeof XLSX === 'undefined') {
+        showErrorReportModal({
+          title: 'Excel 匯入失敗 — 解析元件異常',
+          subtitle: `上傳檔案：${fileName}`,
+          headline: 'Excel 解析函式庫 (SheetJS) 尚未載入完成',
+          detail: '請確認網路連線正常後重新整理頁面再嘗試上傳。',
+          items: [
+            {
+              location: '瀏覽器執行環境',
+              suggestion: '請按 F5 重新整理網頁後再次點擊「匯入 / 智慧轉換 Excel」。'
+            }
+          ]
+        });
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = function () {
+        showErrorReportModal({
+          title: 'Excel 匯入失敗 — 檔案讀取受阻',
+          subtitle: `上傳檔案：${fileName}`,
+          headline: '無法讀取本機檔案內容',
+          detail: '檔案可能正在被 Excel 軟體獨佔鎖定、已損毀，或權限不足。',
+          items: [
+            {
+              location: '本機檔案狀態',
+              suggestion: '請先關閉正在開啟此檔案的 Excel 視窗，確認檔案未設定開啟密碼後重新上傳。'
+            }
+          ]
+        });
+      };
+
+      reader.onload = function (e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array', raw: true });
+
+          if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+            showErrorReportModal({
+              title: 'Excel 匯入失敗 — 找不到工作表',
+              subtitle: `上傳檔案：${fileName}`,
+              headline: '活頁簿內不包含任何有效工作表 (Sheet)',
+              detail: '上傳的 Excel 檔案沒有任何可讀取的工作表頁面。',
+              items: [
+                {
+                  location: 'Excel 工作表結構',
+                  suggestion: '請確認 Excel 檔案內至少有一個包含表頭與帳務明細的工作表。'
+                }
+              ]
+            });
+            return;
+          }
+
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const aoa = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+          if (!aoa || aoa.length < 2) {
+            showErrorReportModal({
+              title: 'Excel 匯入失敗 — 工作表無資料列',
+              subtitle: `上傳檔案：${fileName}（工作表：${firstSheetName}）`,
+              headline: '工作表內容為空，或僅有標題列而無任何交易明細',
+              detail: '系統要求第 1 列為欄位名稱表頭，第 2 列起為實際帳務資料。',
+              items: [
+                {
+                  location: `工作表「${firstSheetName}」`,
+                  badValue: `總列數：${aoa ? aoa.length : 0} 列`,
+                  suggestion: '請確認資料是否放在第一個工作表分頁，並於第 2 列起填入至少一筆帳務資料。'
+                }
+              ]
+            });
+            return;
+          }
+
+          const headers = aoa[0].map(h => String(h ?? '').trim());
+          const dataRows = [];
+          for (let rIdx = 1; rIdx < aoa.length; rIdx++) {
+            const rowArr = aoa[rIdx];
+            // 跳過整列完全空白的資料列
+            if (!rowArr || rowArr.every(cell => String(cell ?? '').trim() === '')) continue;
+            const rowObj = {};
+            headers.forEach((h, cIdx) => {
+              if (h) {
+                rowObj[h] = rowArr[cIdx] !== undefined && rowArr[cIdx] !== null ? rowArr[cIdx] : '';
+              }
+            });
+            dataRows.push(rowObj);
+          }
+
+          if (dataRows.length === 0) {
+            showErrorReportModal({
+              title: 'Excel 匯入失敗 — 無有效明細資料',
+              subtitle: `上傳檔案：${fileName}（工作表：${firstSheetName}）`,
+              headline: '第 2 列以下皆為空白列，沒有可匯入的交易紀錄',
+              detail: '系統已自動過濾空白列，但未發現任何包含數值的資料列。',
+              items: [
+                {
+                  location: `工作表「${firstSheetName}」第 2 列起`,
+                  suggestion: '請於表頭下方填入有效交易明細後儲存檔案並重新上傳。'
+                }
+              ]
+            });
+            return;
+          }
+
+          // 判斷是否符合標準 22 欄表頭順序（無論任意位置是否額外包含「銷帳檢視」欄，皆視為標準檔）
+          const hasReviewColumn = headers.includes(REVIEW_COL_NAME);
+          const headersWithoutReview = headers.filter(h => h !== REVIEW_COL_NAME);
+          const isExactStandard =
+            headersWithoutReview.length >= STANDARD_COLUMNS.length &&
+            STANDARD_COLUMNS.every((col, idx) => headersWithoutReview[idx] === col);
+
+          if (isExactStandard) {
+            const result = validateAndTransformRows(dataRows, null, fileName);
+            if (!result.ok) {
+              showErrorReportModal({
+                title: '標準 Excel 匯入失敗 — 資料內容檢核異常',
+                subtitle: `上傳檔案：${fileName}（工作表：${firstSheetName}）`,
+                headline: result.headline,
+                detail: result.detail,
+                items: result.errors
+              });
+              return;
+            }
+
+            rawRecords = result.records;
+            refreshFilterDatalists();
+            onFilterChange();
+            const excludedTip = result.excludedCount > 0 ? `（已自動剔除 ${result.excludedCount} 筆非指定通路資料）` : '';
+            const reviewTip = hasReviewColumn ? '，已同步更新「銷帳檢視」狀態' : '，已自動新增「銷帳檢視」欄位';
+            showToast(`成功匯入標準 Excel，共 ${rawRecords.length} 筆資料${reviewTip}${excludedTip}！`, 'success');
+          } else {
+            // 啟動智慧欄位映射轉換精靈
+            openExcelMapperModal(fileName, firstSheetName, headers, dataRows);
+          }
+        } catch (err) {
+          showErrorReportModal({
+            title: 'Excel 匯入失敗 — 檔案解析異常',
+            subtitle: `上傳檔案：${fileName}`,
+            headline: '無法解析 Excel 檔案結構（可能已加密或格式損毀）',
+            detail: `系統錯誤訊息：${err && err.message ? err.message : '未知解析錯誤'}`,
+            items: [
+              {
+                location: '檔案編碼 / 加密保護',
+                suggestion: '請確認該 Excel 檔未設定開啟密碼或工作表保護，並使用 Excel 重新另存為標準 .xlsx 格式後再上傳。'
+              }
+            ]
+          });
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+    }
+
+    /**
+     * 開啟非標準 Excel 智慧欄位映射轉換精靈（22 標準欄位 + 第 23 項選填「銷帳檢視」）
+     */
+    function openExcelMapperModal(fileName, sheetName, headers, dataRows) {
+      pendingFileName = fileName;
+      pendingParsedRows = dataRows;
+
+      const validHeaders = headers.filter(Boolean);
+      document.getElementById('mapper-file-info').textContent =
+        `檔案名稱：${fileName} ｜ 工作表：${sheetName} ｜ 偵測到 ${validHeaders.length} 個欄位、${dataRows.length} 筆明細資料`;
+
+      const aliasMap = {
+        '產單方式': ['產單方式', '開單方式', '產單'],
+        '客戶類型': ['客戶類型', '身分別', '類型'],
+        '撥款平台': ['撥款平台', '平台', '撥款類型'],
+        '統一編號': ['統一編號', '統編', '客戶統編'],
+        '客戶名稱': ['客戶名稱', '學校或企業名稱', '學校名稱', '企業名稱', '戶名'],
+        '企業編號': ['企業編號', '企業代號', '客戶代號'],
+        '通路': ['通路', '管道', '繳費通路', '代收通路'],
+        '超商代號': ['超商代號', '超商代碼'],
+        '郵局代號': ['郵局代號', '郵局代碼'],
+        '手續費收取規則': ['手續費收取規則', '收取規則', '內外含', '手續費規則'],
+        '銷帳編號': ['銷帳編號', '虛擬帳號', '銷帳序號'],
+        '繳費金額': ['繳費金額', '應繳金額', '繳款金額', '金額'],
+        '繳費日期': ['繳費日期', '繳款日期', '繳款日'],
+        '銷帳日期': ['銷帳日期', '銷帳日'],
+        '入帳日期': ['入帳日期', '入帳日'],
+        '通路手續費': ['通路手續費', '超商手續費', '管道手續費'],
+        '本行手續費': ['本行手續費', '銀行手續費'],
+        '本行拆帳': ['本行拆帳', '拆帳金額', '拆帳'],
+        '入帳金額': ['入帳金額'],
+        '撥款金額': ['撥款金額'],
+        '分行代號': ['分行代號', '分行別', '分行'],
+        '入帳帳號': ['入帳帳號', '撥款帳號', '帳號'],
+        '銷帳檢視': ['銷帳檢視', '檢視狀態', '吃檔狀態', '是否完成']
+      };
+
+      const gridEl = document.getElementById('mapper-fields-grid');
+      gridEl.innerHTML = MAPPER_COLUMNS.map((stdCol, idx) => {
+        const isReq = REQUIRED_MAPPING_FIELDS.includes(stdCol);
+        const isRuleCol = stdCol === '手續費收取規則';
+        const isReviewCol = stdCol === REVIEW_COL_NAME;
+        const candidates = aliasMap[stdCol] || [stdCol];
+        const matchedHeader = validHeaders.find(h => h === stdCol) ||
+                              validHeaders.find(h => candidates.some(c => h.includes(c) || c.includes(h))) ||
+                              '';
+
+        const optionsHtml = [
+          `<option value="">-- 不對應（留空 / 自動計算） --</option>`,
+          ...validHeaders.map(h => `<option value="${escapeHtml(h)}" ${h === matchedHeader ? 'selected' : ''}>${escapeHtml(h)}</option>`)
+        ].join('');
+
+        let badgeHtml = '<span class="text-[10px] text-slate-400">可留空</span>';
+        if (isReq) {
+          badgeHtml = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">必填</span>';
+        } else if (isRuleCol) {
+          badgeHtml = '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">非中信必填</span>';
+        } else if (isReviewCol) {
+          badgeHtml = '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-100 text-teal-800">選填／狀態</span>';
+        }
+
+        const cardBorder = isReq
+          ? 'border-indigo-200'
+          : isReviewCol
+            ? 'border-teal-200 bg-teal-50/40'
+            : 'border-slate-200';
+
+        return `
+          <div class="bg-slate-50 border ${cardBorder} rounded-xl p-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold text-slate-800">
+                ${String(idx + 1).padStart(2, '0')}. ${escapeHtml(stdCol)}
+              </label>
+              ${badgeHtml}
+            </div>
+            <select data-std-col="${escapeHtml(stdCol)}" class="mapper-select w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              ${optionsHtml}
+            </select>
+          </div>
+        `;
+      }).join('');
+
+      openModal('modal-excel-mapper');
+    }
+
+    /**
+     * 確認欄位映射並執行轉換與匯入
+     */
+    function confirmMappedExcelImport() {
+      const mapping = {};
+      document.querySelectorAll('.mapper-select').forEach(sel => {
+        const stdCol = sel.getAttribute('data-std-col');
+        mapping[stdCol] = sel.value;
+      });
+
+      // 檢查必填核心映射欄位是否皆有指定來源欄位
+      const missingMappings = REQUIRED_MAPPING_FIELDS.filter(reqCol => !mapping[reqCol]);
+      if (missingMappings.length > 0) {
+        showErrorReportModal({
+          title: '智慧欄位轉換失敗 — 核心必填欄位未指定對應',
+          subtitle: `上傳檔案：${pendingFileName}`,
+          headline: `尚有 ${missingMappings.length} 個系統必填核心欄位未選擇來源欄位`,
+          detail: '為了讓系統能正確區分金流/校務區塊、辨識通路並彙總金額，請務必為以下必填欄位指定對應的 Excel 欄位。',
+          items: missingMappings.map(col => ({
+            location: `標準欄位「${col}」`,
+            badValue: '未指定對應欄位',
+            suggestion: `請在「智慧 Excel 欄位映射精靈」視窗中，為「${col}」選擇正確的來源欄位名稱。`
+          }))
+        });
+        return;
+      }
+
+      const result = validateAndTransformRows(pendingParsedRows, mapping, pendingFileName);
+      if (!result.ok) {
+        showErrorReportModal({
+          title: '智慧欄位轉換失敗 — 資料內容檢核異常',
+          subtitle: `上傳檔案：${pendingFileName}`,
+          headline: result.headline,
+          detail: result.detail,
+          items: result.errors
+        });
+        return;
+      }
+
+      rawRecords = result.records;
+      closeModal('modal-excel-mapper');
+      refreshFilterDatalists();
+      onFilterChange();
+      const excludedTip = result.excludedCount > 0 ? `（已自動剔除 ${result.excludedCount} 筆非指定通路資料）` : '';
+      const reviewTip = mapping[REVIEW_COL_NAME] ? '，已同步更新「銷帳檢視」狀態' : '，已自動新增「銷帳檢視」欄位';
+      showToast(`智慧轉換成功！已匯入 ${rawRecords.length} 筆資料${reviewTip}${excludedTip}。`, 'success');
+    }
+
+    /**
+     * 逐列驗證、正規化日期/enum/銷帳檢視狀態，並套用核心公式重算
+     */
+    function validateAndTransformRows(rows, mapping, fileName) {
+      const errors = [];
+      const convertedRecords = [];
+      const excludedRows = [];
+
+      rows.forEach((rawRow, idx) => {
+        const excelRowNum = idx + 2; // 第 1 列為表頭，資料從第 2 列開始
+        const getVal = (stdCol) => {
+          const srcKey = mapping ? mapping[stdCol] : stdCol;
+          if (!srcKey) return '';
+          return rawRow[srcKey] !== undefined && rawRow[srcKey] !== null ? rawRow[srcKey] : '';
+        };
+        const getColLabel = (stdCol) => {
+          if (mapping && mapping[stdCol] && mapping[stdCol] !== stdCol) {
+            return `「${stdCol}」(來源欄：${mapping[stdCol]})`;
+          }
+          return `「${stdCol}」`;
+        };
+
+        // 1. 正規化「通路」並自動剔除規則以外的通路
+        let rawChannel = String(getVal('通路')).trim();
+        if (/^ok$/i.test(rawChannel)) rawChannel = 'OK';
+        if (/^efcs$/i.test(rawChannel)) rawChannel = 'eFCS';
+        if (/^中信i繳費$/i.test(rawChannel)) rawChannel = '中信i繳費';
+        if (rawChannel === '7-11' || rawChannel === '7-ELEVEN' || rawChannel === '統一超商') rawChannel = '統一';
+
+        if (!ALLOWED_IMPORT_CHANNELS.includes(rawChannel)) {
+          excludedRows.push({
+            rowNum: excelRowNum,
+            channel: rawChannel || '(空白)'
+          });
+          return;
+        }
+
+        // 2. 檢核「撥款平台」（不可空白）
+        const rawPlatform = String(getVal('撥款平台')).trim();
+        if (!VALID_PLATFORMS.includes(rawPlatform)) {
+          errors.push({
+            location: `第 ${excelRowNum} 列｜${getColLabel('撥款平台')}`,
+            badValue: rawPlatform || '(空白)',
+            suggestion: '撥款平台不可為空白且僅允許填入「金流」或「校務」，請修正該儲存格內容。'
+          });
+        }
+
+        // 3. 檢核與正規化「手續費收取規則」
+        // 中信i繳費可接受空白；其餘通路不可空白
+        let rawRule = String(getVal('手續費收取規則')).trim();
+        if (/^i$/i.test(rawRule)) rawRule = 'I內含';
+        if (/^b$/i.test(rawRule)) rawRule = 'B內含';
+        if (/^e$/i.test(rawRule)) rawRule = 'E外加';
+
+        if (rawChannel === '中信i繳費') {
+          if (rawRule !== '' && !VALID_RULES.includes(rawRule)) {
+            errors.push({
+              location: `第 ${excelRowNum} 列｜${getColLabel('手續費收取規則')}`,
+              badValue: rawRule,
+              suggestion: `「中信i繳費」之手續費收取規則可留空，若填寫則僅允許：${VALID_RULES.join('、')}。`
+            });
+          }
+        } else {
+          if (!VALID_RULES.includes(rawRule)) {
+            errors.push({
+              location: `第 ${excelRowNum} 列｜${getColLabel('手續費收取規則')}`,
+              badValue: rawRule || '(空白)',
+              suggestion: `通路「${rawChannel}」之手續費收取規則不可為空白，請調整為以下 3 種之一：${VALID_RULES.join('、')}。`
+            });
+          }
+        }
+
+        // 4. 檢核與正規化三大日期欄位（僅繳費日期、入帳日期可接受空白；銷帳日期不可空白）
+        const normalizedDates = {};
+        DATE_FIELDS.forEach(dateCol => {
+          const rawDate = getVal(dateCol);
+          if (String(rawDate).trim() === '') {
+            if (dateCol === '繳費日期' || dateCol === '入帳日期') {
+              normalizedDates[dateCol] = '';
+              return;
+            }
+            errors.push({
+              location: `第 ${excelRowNum} 列｜${getColLabel(dateCol)}`,
+              badValue: '(空白)',
+              suggestion: '僅「繳費日期」與「入帳日期」可留空，「銷帳日期」不可為空白，請填入有效日期（如 2026/11/27 或 11/27）。'
+            });
+            normalizedDates[dateCol] = '';
+            return;
+          }
+          const parsedDate = parseAndNormalizeExcelDate(rawDate);
+          if (!parsedDate.valid) {
+            errors.push({
+              location: `第 ${excelRowNum} 列｜${getColLabel(dateCol)}`,
+              badValue: String(rawDate),
+              suggestion: `${parsedDate.error}。請將該儲存格修改為正確日期後重新匯入。`
+            });
+            normalizedDates[dateCol] = '';
+          } else {
+            normalizedDates[dateCol] = parsedDate.value;
+          }
+        });
+
+        // 5. 檢核所有金額數值欄位（繳費金額不可空白；不可含公式錯誤碼或非數字文字）
+        const normalizedNums = {};
+        NUMERIC_FIELDS.forEach(numCol => {
+          const rawNum = getVal(numCol);
+          const strNum = String(rawNum).trim();
+          if (strNum === '') {
+            if (numCol === '繳費金額') {
+              errors.push({
+                location: `第 ${excelRowNum} 列｜${getColLabel(numCol)}`,
+                badValue: '(空白)',
+                suggestion: '「繳費金額」不可為空白，請填入大於或等於 0 的數字。'
+              });
+            }
+            normalizedNums[numCol] = 0;
+            return;
+          }
+          const cleanedNumStr = strNum.replace(/,/g, '');
+          const parsedNum = Number(cleanedNumStr);
+          if (!Number.isFinite(parsedNum)) {
+            errors.push({
+              location: `第 ${excelRowNum} 列｜${getColLabel(numCol)}`,
+              badValue: strNum,
+              suggestion: `金額欄位包含非數字字元或公式錯誤，請修改為純數字（例如 1500 或 0）。`
+            });
+            normalizedNums[numCol] = 0;
+          } else {
+            normalizedNums[numCol] = parsedNum;
+          }
+        });
+
+        // 6. 檢核與正規化「銷帳檢視」狀態（選填；支援完成/失敗與常見別名）
+        const rawReview = getVal(REVIEW_COL_NAME);
+        const parsedReview = normalizeReviewStatus(rawReview);
+        if (!parsedReview.valid) {
+          errors.push({
+            location: `第 ${excelRowNum} 列｜${getColLabel(REVIEW_COL_NAME)}`,
+            badValue: String(rawReview),
+            suggestion: `${parsedReview.error}。`
+          });
+        }
+
+        // 若本列目前無錯誤，組合標準 22 欄 + 銷帳檢視物件並套用公式引擎
+        if (errors.length === 0) {
+          const stdObj = {
+            '產單方式': String(getVal('產單方式')).trim(),
+            '客戶類型': String(getVal('客戶類型')).trim(),
+            '撥款平台': rawPlatform,
+            '統一編號': String(getVal('統一編號')).trim(),
+            '客戶名稱': String(getVal('客戶名稱')).trim(),
+            '企業編號': String(getVal('企業編號')).trim(),
+            '通路': rawChannel,
+            '超商代號': String(getVal('超商代號')).trim(),
+            '郵局代號': String(getVal('郵局代號')).trim(),
+            '手續費收取規則': rawRule,
+            '銷帳編號': String(getVal('銷帳編號')).trim(),
+            '繳費金額': normalizedNums['繳費金額'],
+            '繳費日期': normalizedDates['繳費日期'],
+            '銷帳日期': normalizedDates['銷帳日期'],
+            '入帳日期': normalizedDates['入帳日期'],
+            '通路手續費': normalizedNums['通路手續費'],
+            '本行手續費': normalizedNums['本行手續費'],
+            '本行拆帳': normalizedNums['本行拆帳'],
+            '入帳金額': normalizedNums['入帳金額'],
+            '撥款金額': normalizedNums['撥款金額'],
+            '分行代號': String(getVal('分行代號')).trim(),
+            '入帳帳號': String(getVal('入帳帳號')).trim(),
+            [REVIEW_COL_NAME]: parsedReview.value
+          };
+          convertedRecords.push({
+            ...calculateRowFinancials(stdObj),
+            _id: convertedRecords.length + 1,
+            _isHeld: false
+          });
+        }
+      });
+
+      if (errors.length > 0) {
+        return {
+          ok: false,
+          headline: `共偵測到 ${errors.length} 處資料格式或必填欄位異常，已中止匯入以確保帳務正確性`,
+          detail: `系統在檢核檔案「${fileName}」（共 ${rows.length} 筆資料，其中自動剔除 ${excludedRows.length} 筆非指定通路資料）時發現以下欄位異常。請依照下方列號與欄位位置修正 Excel 後再次上傳。`,
+          errors
+        };
+      }
+
+      if (convertedRecords.length === 0) {
+        return {
+          ok: false,
+          headline: '檔案內無任何符合指定通路之有效資料（所有資料列皆已被自動剔除）',
+          detail: `檔案「${fileName}」共 ${rows.length} 筆資料，但其「通路」欄位皆不屬於系統允許匯入的 8 種通路（統一、全家、萊爾富、OK、農金、郵局、中信i繳費、eFCS），因此全數自動剔除。`,
+          errors: excludedRows.slice(0, 15).map(ex => ({
+            location: `第 ${ex.rowNum} 列｜「通路」`,
+            badValue: ex.channel,
+            suggestion: '僅「統一、全家、萊爾富、OK、農金、郵局、中信i繳費、eFCS」會被匯入，請確認檔案通路名稱是否正確。'
+          }))
+        };
+      }
+
+      return { ok: true, records: convertedRecords, excludedCount: excludedRows.length };
+    }
+
+    /**
+     * 匯出標準 22 欄 + 第 23 欄「銷帳檢視」Excel
+     */
+    function exportStandardExcel() {
+      if (typeof XLSX === 'undefined') {
+        showErrorReportModal({
+          title: 'Excel 匯出失敗',
+          headline: 'Excel 匯出元件尚未載入完成',
+          detail: '系統所需的 SheetJS (XLSX) 函式庫未能成功載入，請確認網路連線後重新整理頁面。',
+          items: [{ location: '系統環境', suggestion: '確認網路連線後按 F5 重新整理網頁再執行匯出。' }]
+        });
+        return;
+      }
+
+      if (!Array.isArray(rawRecords) || rawRecords.length === 0) {
+        showErrorReportModal({
+          title: 'Excel 匯出失敗 — 無可匯出資料',
+          headline: '目前系統內沒有任何帳務資料可供匯出',
+          detail: '您可能尚未匯入資料，或目前資料列表為空（0 筆）。',
+          items: [
+            {
+              location: '系統資料集',
+              badValue: '0 筆資料',
+              suggestion: '請先點擊上方「匯入 / 智慧轉換 Excel」上傳帳務資料，或點擊「重置範例」載入測試資料後再執行匯出。'
+            }
+          ]
+        });
+        return;
+      }
+
+      try {
+        // 嚴格依照 22 欄標準順序輸出，並於第 23 欄附加「銷帳檢視」
+        const exportRows = rawRecords.map(r => {
+          const orderedObj = {};
+          EXPORT_COLUMNS.forEach(col => {
+            orderedObj[col] = r[col] !== undefined && r[col] !== null ? r[col] : '';
+          });
+          return orderedObj;
+        });
+
+        const ws = XLSX.utils.json_to_sheet(exportRows, { header: EXPORT_COLUMNS });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '標準22欄帳務明細');
+
+        const now = new Date();
+        const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}`;
+        XLSX.writeFile(wb, `自動銷帳與撥款明細_標準22欄含銷帳檢視_${stamp}.xlsx`);
+        showToast(`已成功匯出 Excel（22欄 + 銷帳檢視，共 ${exportRows.length} 筆資料）！`, 'success');
+      } catch (err) {
+        showErrorReportModal({
+          title: 'Excel 匯出失敗 — 檔案產生異常',
+          headline: '產生或下載 Excel 檔案時發生未預期錯誤',
+          detail: `錯誤訊息：${err && err.message ? err.message : '未知錯誤'}`,
+          items: [
+            {
+              location: '瀏覽器下載權限 / 記憶體狀態',
+              suggestion: '請確認瀏覽器未封鎖本網站的「自動下載檔案」權限，並確保裝置儲存空間充足後重試。'
+            }
+          ]
+        });
+      }
+    }
+
+    /**
+     * 下載非標準測試 Excel 範例（內含打亂順序、額外欄位與多種日期格式，不含銷帳檢視以驗證自動補欄）
+     */
+    function downloadRawTestExcel() {
+      if (typeof XLSX === 'undefined') {
+        showToast('Excel 元件尚未載入完成，請稍後再試', 'error');
+        return;
+      }
+
+      const messyRows = [
+        {
+          '多餘備註欄': '系統測試列1',
+          '虛擬帳號': '7701865173150091',
+          '平台': '校務',
+          '管道': '統一',
+          '超商代碼': 'A0A',
+          '郵局代碼': '',
+          '內外含': 'I內含',
+          '應繳金額': 18000,
+          '繳款日期': 46352, // Excel 序列值 -> 2026/11/26
+          '銷帳日': '115/11/27', // 民國年 -> 2026/11/27
+          '入帳日': '2026-11-28', // ISO 西元年 -> 2026/11/28
+          '超商手續費': 15,
+          '銀行手續費': 5,
+          '拆帳金額': 3,
+          '客戶統編': '86517315',
+          '學校或企業名稱': '元O大學',
+          '企業代號': 'SCH001',
+          '開單方式': '智慧轉換測試',
+          '身分別': '學校',
+          '分行別': '0013',
+          '撥款帳號': '20102000001889'
+        },
+        {
+          '多餘備註欄': '系統測試列2',
+          '虛擬帳號': '7702245368010092',
+          '平台': '金流',
+          '管道': '郵局',
+          '超商代碼': '',
+          '郵局代碼': '50233151',
+          '內外含': 'B內含',
+          '應繳金額': 26500,
+          '繳款日期': '2026年11月27日', // 中文西元年 -> 2026/11/27
+          '銷帳日': '20261127', // 8碼純數字 -> 2026/11/27
+          '入帳日': '1151128', // 7碼民國年 -> 2026/11/28
+          '超商手續費': 18,
+          '銀行手續費': 0,
+          '拆帳金額': 0,
+          '客戶統編': '24536801',
+          '學校或企業名稱': '智匯雲端科技股份有限公司',
+          '企業代號': 'ENT101',
+          '開單方式': 'API匯入',
+          '身分別': '企業',
+          '分行別': '0013',
+          '撥款帳號': '20102000005501'
+        },
+        {
+          '多餘備註欄': '系統測試列3',
+          '虛擬帳號': '7703531189200093',
+          '平台': '金流',
+          '管道': '全家',
+          '超商代碼': 'F01',
+          '郵局代碼': '',
+          '內外含': 'E外加',
+          '應繳金額': 9200,
+          '繳款日期': '11/28', // 月日簡寫 -> 11/28
+          '銷帳日': '11月28日', // 中文月日 -> 11/28
+          '入帳日': '2026/11/29 09:30:00', // 含時間戳記 -> 2026/11/29
+          '超商手續費': 0,
+          '銀行手續費': 0,
+          '拆帳金額': 0,
+          '客戶統編': '53118920',
+          '學校或企業名稱': '永豐物流管理顧問有限公司',
+          '企業代號': 'ENT102',
+          '開單方式': '批次媒體',
+          '身分別': '企業',
+          '分行別': '0042',
+          '撥款帳號': '20421000003388'
+        },
+        {
+          '多餘備註欄': '系統測試列4(中信空白規則)',
+          '虛擬帳號': '7704037246090094',
+          '平台': '校務',
+          '管道': '中信I繳費',
+          '超商代碼': '',
+          '郵局代碼': '',
+          '內外含': '',
+          '應繳金額': 31000,
+          '繳款日期': '',
+          '銷帳日': '2026/11/28',
+          '入帳日': '',
+          '超商手續費': 0,
+          '銀行手續費': 0,
+          '拆帳金額': 0,
+          '客戶統編': '03724609',
+          '學校或企業名稱': '國立臺灣科技大學',
+          '企業代號': 'SCH003',
+          '開單方式': '線上繳費',
+          '身分別': '學校',
+          '分行別': '0013',
+          '撥款帳號': '20102000007721'
+        }
+      ];
+
+      const ws = XLSX.utils.json_to_sheet(messyRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '原始未整理帳務檔');
+      XLSX.writeFile(wb, '非標準欄位測試檔_供智慧轉換匯入用.xlsx');
+      showToast('已下載非標準測試 Excel（內含序列值、民國年、ISO、中文日期與中信空白規則），請點擊「匯入 / 智慧轉換 Excel」體驗！', 'info');
+    }
+
+    /**
+     * =====================================================================
+     * 核心帳務計算引擎 (依據 SRS v1.1 第二章：8 大通路 × 3 種手續費收取規則，維持不變)
+     * =====================================================================
+     */
+    function calculateRowFinancials(row) {
+      const channel = (row['通路'] || '').trim();
+      const rule = (row['手續費收取規則'] || '').trim();
+      const payAmt = toNum(row['繳費金額']);
+      let chFee = toNum(row['通路手續費']);
+      let bkFee = toNum(row['本行手續費']);
+      let bkSplit = toNum(row['本行拆帳']);
+
+      let settledAmt = 0;     // 入帳金額
+      let disburseAmt = 0;    // 撥款金額
+      let subsidyFee = 0;     // 補貼通路費 / 貼補通路費
+      let mergePrintFee = 0;  // 手續費 (合併列印)
+      let batchAgencyFee = 0; // 代收手續費 (整批撥款)
+      const collectionAmt = payAmt; // 代收款項 / 繳款金額
+
+      if (channel === '中信i繳費') {
+        // 中信i繳費：繳費金額 = 繳款金額 = 入帳金額 = 撥款金額 = 代收款項，其餘欄位皆為 0
+        chFee = 0;
+        bkFee = 0;
+        bkSplit = 0;
+        settledAmt = payAmt;
+        disburseAmt = payAmt;
+        subsidyFee = 0;
+        mergePrintFee = 0;
+        batchAgencyFee = 0;
+      } else if (['統一', '全家', '萊爾富', 'OK', '農金', 'eFCS'].includes(channel)) {
+        if (rule === 'E外加') {
+          settledAmt = payAmt;
+          disburseAmt = payAmt;
+          subsidyFee = 0;
+          mergePrintFee = 0;
+          batchAgencyFee = 0;
+        } else if (rule === 'I內含') {
+          settledAmt = payAmt - chFee;
+          disburseAmt = settledAmt - bkFee;
+          subsidyFee = 0;
+          mergePrintFee = bkFee;
+          batchAgencyFee = chFee + bkFee;
+        } else if (rule === 'B內含') {
+          settledAmt = payAmt - chFee;
+          disburseAmt = payAmt - chFee + chFee;
+          subsidyFee = chFee;
+          mergePrintFee = 0;
+          batchAgencyFee = chFee;
+        } else {
+          settledAmt = payAmt - chFee;
+          disburseAmt = settledAmt - bkFee;
+        }
+      } else if (channel === '郵局') {
+        if (rule === 'I內含' || rule === 'E外加') {
+          settledAmt = payAmt - chFee;
+          disburseAmt = settledAmt - bkFee;
+          subsidyFee = 0;
+          mergePrintFee = bkFee;
+          batchAgencyFee = chFee + bkFee;
+        } else if (rule === 'B內含') {
+          settledAmt = payAmt - chFee;
+          disburseAmt = settledAmt + chFee;
+          subsidyFee = chFee;
+          // 依最新需求調整：郵局 B內含之手續費 = 本行手續費、代收手續費 = 通路手續費 + 本行手續費
+          mergePrintFee = bkFee;
+          batchAgencyFee = chFee + bkFee;
+        } else {
+          settledAmt = payAmt - chFee;
+          disburseAmt = settledAmt - bkFee;
+        }
+      } else {
+        // 其他未知通路安全預設
+        settledAmt = payAmt - chFee;
+        disburseAmt = settledAmt - bkFee;
+      }
+
+      return {
+        ...row,
+        '繳費金額': payAmt,
+        '通路手續費': chFee,
+        '本行手續費': bkFee,
+        '本行拆帳': bkSplit,
+        '入帳金額': Math.round(settledAmt * 100) / 100,
+        '撥款金額': Math.round(disburseAmt * 100) / 100,
+        _subsidyFee: Math.round(subsidyFee * 100) / 100,
+        _mergePrintFee: Math.round(mergePrintFee * 100) / 100,
+        _batchAgencyFee: Math.round(batchAgencyFee * 100) / 100,
+        _collectionAmt: Math.round(collectionAmt * 100) / 100,
+      };
+    }
+
+    /**
+     * 取得「代號」欄位邏輯
+     */
+    function getChannelCode(row) {
+      const ch = (row['通路'] || '').trim();
+      if (['統一', '全家', '萊爾富', 'OK'].includes(ch)) {
+        return (row['超商代號'] || '').trim();
+      }
+      if (ch === '郵局') {
+        return (row['郵局代號'] || '').trim();
+      }
+      return '';
+    }
+
+    /**
+     * 取得【通路日結報表】之「代號」欄位邏輯
+     * 農金通路在通路日結報表比照統一通路，依據不同「超商代號」進行區分與顯示
+     */
+    function getDailyReportChannelCode(row) {
+      const ch = (row['通路'] || '').trim();
+      if (['統一', '全家', '萊爾富', 'OK', '農金'].includes(ch)) {
+        return (row['超商代號'] || '').trim();
+      }
+      if (ch === '郵局') {
+        return (row['郵局代號'] || '').trim();
+      }
+      return '';
+    }
+
+    /**
+     * 取得有效通路類別名稱
+     */
+    function getEffectiveChannelCategory(row) {
+      const ch = (row['通路'] || '').trim();
+      if (ch === '郵局') {
+        const postCode = (row['郵局代號'] || '').trim();
+        return postCode ? `郵局${postCode}` : '郵局';
+      }
+      return ch;
+    }
+
+    /**
+     * 判斷是否為旬結超商代號 (TXM, 6TA~6TK, 64Z)
+     */
+    function isXunjieRecord(row) {
+      const storeCode = String(row['超商代號'] || '').trim().toUpperCase();
+      return storeCode !== '' && XUNJIE_STORE_CODES.includes(storeCode);
+    }
+
+    /**
+     * =====================================================================
+     * 內建完整範例測試資料 (預設 銷帳檢視=''、_isHeld=false，維持既有所有計算數字不變)
+     * =====================================================================
+     */
+    function getSampleRecords() {
+      const rawSamples = [
+        // --- 【校務】區塊測試資料 ---
+        {
+          '產單方式': '批次媒體', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '86517315', '客戶名稱': '元O大學',
+          '企業編號': 'SCH001', '通路': '統一', '超商代號': 'A0A', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '9901865173150001', '繳費金額': 25000, '繳費日期': '11/26', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 3, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000001889'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '86517315', '客戶名稱': '元O大學',
+          '企業編號': 'SCH001', '通路': '統一', '超商代號': 'A0A', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '9901865173150002', '繳費金額': 32000, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 3, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000001889'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '45002819', '客戶名稱': '中原大學',
+          '企業編號': 'SCH002', '通路': '統一', '超商代號': 'A0A', '郵局代號': '', '手續費收取規則': 'B內含',
+          '銷帳編號': '9901450028190001', '繳費金額': 18500, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 12, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000001889'
+        },
+        {
+          '產單方式': '線上即時', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '86517315', '客戶名稱': '元O大學',
+          '企業編號': 'SCH001', '通路': '郵局', '超商代號': '', '郵局代號': '50233151', '手續費收取規則': 'I內含',
+          '銷帳編號': '9902865173150003', '繳費金額': 41000, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 20, '本行手續費': 6, '本行拆帳': 4, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000001889'
+        },
+        {
+          '產單方式': '線上即時', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '45002819', '客戶名稱': '中原大學',
+          '企業編號': 'SCH002', '通路': '郵局', '超商代號': '', '郵局代號': '50233164', '手續費收取規則': 'B內含',
+          '銷帳編號': '9902450028190002', '繳費金額': 29800, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 18, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0025', '入帳帳號': '20251000009912'
+        },
+        {
+          '產單方式': '線上即時', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '03724609', '客戶名稱': '國立臺灣科技大學',
+          '企業編號': 'SCH003', '通路': '中信i繳費', '超商代號': '', '郵局代號': '', '手續費收取規則': 'E外加',
+          '銷帳編號': '9903037246090001', '繳費金額': 52000, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 0, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000007721'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '學校', '撥款平台': '校務', '統一編號': '86517315', '客戶名稱': '元O大學',
+          '企業編號': 'SCH001', '通路': '統一', '超商代號': 'TXM', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '9904865173150009', '繳費金額': 16800, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 3, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000001889'
+        },
+
+        // --- 【金流】區塊測試資料 ---
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '24536801', '客戶名稱': '智匯雲端科技股份有限公司',
+          '企業編號': 'ENT101', '通路': '統一', '超商代號': 'A0A', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8801245368010001', '繳費金額': 12500, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 2, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000005501'
+        },
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '24536801', '客戶名稱': '智匯雲端科技股份有限公司',
+          '企業編號': 'ENT101', '通路': '全家', '超商代號': 'F01', '郵局代號': '', '手續費收取規則': 'E外加',
+          '銷帳編號': '8802245368010002', '繳費金額': 8900, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 0, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000005501'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '53118920', '客戶名稱': '永豐物流管理顧問有限公司',
+          '企業編號': 'ENT102', '通路': '萊爾富', '超商代號': 'H02', '郵局代號': '', '手續費收取規則': 'B內含',
+          '銷帳編號': '8803531189200001', '繳費金額': 15600, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 12, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0042', '入帳帳號': '20421000003388'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '53118920', '客戶名稱': '永豐物流管理顧問有限公司',
+          '企業編號': 'ENT102', '通路': 'OK', '超商代號': 'K03', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8804531189200002', '繳費金額': 6400, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 10, '本行手續費': 5, '本行拆帳': 2, '入帳金額': 0, '撥款金額': 0, '分行代號': '0042', '入帳帳號': '20421000003388'
+        },
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '24536801', '客戶名稱': '智匯雲端科技股份有限公司',
+          '企業編號': 'ENT101', '通路': '郵局', '超商代號': '', '郵局代號': '50233151', '手續費收取規則': 'E外加',
+          '銷帳編號': '8805245368010003', '繳費金額': 22000, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 3, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000005501'
+        },
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '70881234', '客戶名稱': '大成農產運銷合作社',
+          '企業編號': 'ENT103', '通路': '郵局', '超商代號': '', '郵局代號': '50233164', '手續費收取規則': 'I內含',
+          '銷帳編號': '8806708812340001', '繳費金額': 35000, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 20, '本行手續費': 8, '本行拆帳': 4, '入帳金額': 0, '撥款金額': 0, '分行代號': '0088', '入帳帳號': '20881000001122'
+        },
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '70881234', '客戶名稱': '大成農產運銷合作社',
+          '企業編號': 'ENT103', '通路': '農金', '超商代號': '', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8807708812340002', '繳費金額': 19000, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 10, '本行手續費': 5, '本行拆帳': 2, '入帳金額': 0, '撥款金額': 0, '分行代號': '0088', '入帳帳號': '20881000001122'
+        },
+        {
+          '產單方式': 'API串接', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '70881234', '客戶名稱': '大成農產運銷合作社',
+          '企業編號': 'ENT103', '通路': '農金', '超商代號': '', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8807708812340003', '繳費金額': 11000, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 10, '本行手續費': 5, '本行拆帳': 2, '入帳金額': 0, '撥款金額': 0, '分行代號': '0088', '入帳帳號': '20881000001122'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '24536801', '客戶名稱': '智匯雲端科技股份有限公司',
+          '企業編號': 'ENT101', '通路': '全家', '超商代號': '6TA', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8810245368010005', '繳費金額': 21000, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 15, '本行手續費': 5, '本行拆帳': 2, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000005501'
+        },
+        {
+          '產單方式': '批次媒體', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '53118920', '客戶名稱': '永豐物流管理顧問有限公司',
+          '企業編號': 'ENT102', '通路': '統一', '超商代號': '64Z', '郵局代號': '', '手續費收取規則': 'B內含',
+          '銷帳編號': '8811531189200004', '繳費金額': 13500, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 12, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0042', '入帳帳號': '20421000003388'
+        },
+        {
+          '產單方式': '企業網銀', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '24536801', '客戶名稱': '智匯雲端科技股份有限公司',
+          '企業編號': 'ENT101', '通路': 'eFCS', '超商代號': '', '郵局代號': '', '手續費收取規則': 'B內含',
+          '銷帳編號': '8808245368010004', '繳費金額': 48000, '繳費日期': '11/28', '銷帳日期': '11/28', '入帳日期': '11/29',
+          '通路手續費': 25, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0013', '入帳帳號': '20102000005501'
+        },
+        {
+          '產單方式': '線上刷卡', '客戶類型': '企業', '撥款平台': '金流', '統一編號': '53118920', '客戶名稱': '永豐物流管理顧問有限公司',
+          '企業編號': 'ENT102', '通路': '中信i繳費', '超商代號': '', '郵局代號': '', '手續費收取規則': 'I內含',
+          '銷帳編號': '8809531189200003', '繳費金額': 14200, '繳費日期': '11/27', '銷帳日期': '11/27', '入帳日期': '11/28',
+          '通路手續費': 0, '本行手續費': 0, '本行拆帳': 0, '入帳金額': 0, '撥款金額': 0, '分行代號': '0042', '入帳帳號': '20421000003388'
+        }
+      ];
+
+      return rawSamples.map((r, idx) => ({
+        ...calculateRowFinancials(r),
+        [REVIEW_COL_NAME]: '',
+        _id: idx + 1,
+        _isHeld: false
+      }));
+    }
+
+    /**
+     * =====================================================================
+     * 全域篩選器邏輯 (支援單一條件或多重條件交集)
+     * =====================================================================
+     */
+    function getActiveFilters() {
+      return {
+        channel: document.getElementById('filter-channel').value.trim(),
+        dateType: document.getElementById('filter-date-type').value,
+        dateVal: document.getElementById('filter-date').value.trim(),
+        taxId: document.getElementById('filter-tax-id').value.trim().toLowerCase(),
+        clientName: document.getElementById('filter-client-name').value.trim().toLowerCase(),
+        corpId: document.getElementById('filter-corp-id').value.trim().toLowerCase(),
+        xunjieMode: document.getElementById('filter-xunjie-mode').value || 'MERGED',
+      };
+    }
+
+    function getFilteredRecords() {
+      const f = getActiveFilters();
+      return rawRecords.filter(r => {
+        if (f.channel && getEffectiveChannelCategory(r) !== f.channel) return false;
+        if (f.dateVal) {
+          const targetDate = String(r[f.dateType] || '').trim();
+          if (!targetDate.includes(f.dateVal)) return false;
+        }
+        if (f.taxId && !String(r['統一編號'] || '').toLowerCase().includes(f.taxId)) return false;
+        if (f.clientName && !String(r['客戶名稱'] || '').toLowerCase().includes(f.clientName)) return false;
+        if (f.corpId && !String(r['企業編號'] || '').toLowerCase().includes(f.corpId)) return false;
+        return true;
+      });
+    }
+
+    function updateHeaderAndFilterBadges() {
+      const f = getActiveFilters();
+      const activeCount = [f.channel, f.dateVal, f.taxId, f.clientName, f.corpId].filter(Boolean).length;
+      const badge = document.getElementById('filter-status-badge');
+      const filtered = getFilteredRecords();
+      const xunjieCount = filtered.filter(isXunjieRecord).length;
+
+      const xunjieBadge = document.getElementById('xunjie-match-badge');
+      if (xunjieBadge) {
+        xunjieBadge.textContent = `符合旬結筆數：${xunjieCount} 筆`;
+      }
+
+      if (activeCount === 0) {
+        badge.textContent = `顯示全部資料 (${filtered.length} 筆)`;
+        badge.className = 'text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600';
+      } else {
+        badge.textContent = `已套用 ${activeCount} 項條件（符合 ${filtered.length} 筆）`;
+        badge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800';
+      }
+
+      const cfCount = rawRecords.filter(r => r['撥款平台'] === '金流').length;
+      const scCount = rawRecords.filter(r => r['撥款平台'] === '校務').length;
+      const failedCount = rawRecords.filter(isFailedRecord).length;
+      const heldCount = rawRecords.filter(isHeldRecord).length;
+      const headerExtra = (failedCount > 0 || heldCount > 0)
+        ? ` ｜ 失敗：${failedCount} 筆 ｜ 保留：${heldCount} 筆`
+        : '';
+      document.getElementById('header-stats').textContent =
+        `目前載入總筆數：${rawRecords.length} 筆（金流：${cfCount} 筆 ｜ 校務：${scCount} 筆${headerExtra}）`;
+    }
+
+    function onFilterChange() {
+      updateHeaderAndFilterBadges();
+      renderAllPages();
+    }
+
+    function clearFilters() {
+      document.getElementById('filter-channel').value = '';
+      document.getElementById('filter-date-type').value = '銷帳日期';
+      document.getElementById('filter-date').value = '';
+      document.getElementById('filter-tax-id').value = '';
+      document.getElementById('filter-client-name').value = '';
+      document.getElementById('filter-corp-id').value = '';
+      document.getElementById('filter-xunjie-mode').value = 'MERGED';
+      onFilterChange();
+      showToast('已清除所有篩選條件', 'info');
+    }
+
+    /**
+     * 更新篩選器的 Datalist 自動完成提示選項與動態郵局下拉項目
+     */
+    function refreshFilterDatalists() {
+      const dates = new Set();
+      const taxIds = new Set();
+      const clientNames = new Set();
+      const corpIds = new Set();
+      const writeOffNos = new Set();
+
+      rawRecords.forEach(r => {
+        if (r['銷帳日期']) dates.add(r['銷帳日期']);
+        if (r['繳費日期']) dates.add(r['繳費日期']);
+        if (r['入帳日期']) dates.add(r['入帳日期']);
+        if (r['統一編號']) taxIds.add(r['統一編號']);
+        if (r['客戶名稱']) clientNames.add(r['客戶名稱']);
+        if (r['企業編號']) corpIds.add(r['企業編號']);
+        if (r['銷帳編號']) writeOffNos.add(r['銷帳編號']);
+      });
+
+      document.getElementById('datalist-dates').innerHTML = [...dates].map(v => `<option value="${escapeHtml(v)}">`).join('');
+      document.getElementById('datalist-tax-ids').innerHTML = [...taxIds].map(v => `<option value="${escapeHtml(v)}">`).join('');
+      document.getElementById('datalist-client-names').innerHTML = [...clientNames].map(v => `<option value="${escapeHtml(v)}">`).join('');
+      document.getElementById('datalist-corp-ids').innerHTML = [...corpIds].map(v => `<option value="${escapeHtml(v)}">`).join('');
+      const writeOffDatalist = document.getElementById('datalist-writeoff-nos');
+      if (writeOffDatalist) {
+        writeOffDatalist.innerHTML = [...writeOffNos].map(v => `<option value="${escapeHtml(v)}">`).join('');
+      }
+
+      // 動態更新「特定通路」下拉選單（保留預設選項並附加動態郵局代號類別）
+      const channelSelect = document.getElementById('filter-channel');
+      if (channelSelect) {
+        const prevSelected = channelSelect.value;
+        const baseChannels = ['統一', '全家', '萊爾富', 'OK', '農金', '郵局50233151', '郵局50233164', 'eFCS', '中信i繳費'];
+        const extraPostCategories = new Set();
+        rawRecords.forEach(r => {
+          const cat = getEffectiveChannelCategory(r);
+          if (cat && !baseChannels.includes(cat)) {
+            extraPostCategories.add(cat);
+          }
+        });
+        const allOptions = [...baseChannels, ...extraPostCategories];
+        channelSelect.innerHTML = [
+          '<option value="">全部通路</option>',
+          ...allOptions.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+        ].join('');
+        if (prevSelected && allOptions.includes(prevSelected)) {
+          channelSelect.value = prevSelected;
+        }
+      }
+
+      updateHeaderAndFilterBadges();
+    }
+
+    /**
+     * =====================================================================
+     * 第一頁渲染與互動：Excel 匯入明細表（銷帳檢視互斥勾選 + 22 欄行內編輯）
+     * =====================================================================
+     */
+    function getPage1WriteOffRawQuery() {
+      const input = document.getElementById('p1-search-writeoff');
+      return input ? input.value.trim() : '';
+    }
+
+    function getPage1DisplayRecords(filtered) {
+      const q = getPage1WriteOffRawQuery().toLowerCase();
+      const base = filtered || [];
+      if (!q) return base;
+      return base.filter(r => String(r['銷帳編號'] || '').toLowerCase().includes(q));
+    }
+
+    function onPage1WriteOffSearch() {
+      renderPage1(getFilteredRecords());
+    }
+
+    function clearPage1WriteOffSearch() {
+      const input = document.getElementById('p1-search-writeoff');
+      if (input) {
+        input.value = '';
+        input.focus();
+      }
+      onPage1WriteOffSearch();
+    }
+
+    function updatePage1Summary(filtered) {
+      const container = document.getElementById('p1-summary-badges');
+      if (!container) return;
+
+      const rawQuery = getPage1WriteOffRawQuery();
+      const list = getPage1DisplayRecords(filtered || getFilteredRecords());
+      const doneCount = list.filter(r => r[REVIEW_COL_NAME] === '完成').length;
+      const failCount = list.filter(isFailedRecord).length;
+      const pendingCount = list.filter(r => r[REVIEW_COL_NAME] === '').length;
+      const heldCount = list.filter(isHeldRecord).length;
+
+      const searchBadge = document.getElementById('p1-search-writeoff-badge');
+      const clearBtn = document.getElementById('p1-search-writeoff-clear');
+      if (searchBadge) {
+        if (rawQuery) {
+          searchBadge.textContent = `符合銷帳編號：${list.length} 筆`;
+          searchBadge.className = list.length > 0
+            ? 'text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 whitespace-nowrap self-start sm:self-auto'
+            : 'text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 whitespace-nowrap self-start sm:self-auto';
+          searchBadge.classList.remove('hidden');
+        } else {
+          searchBadge.classList.add('hidden');
+        }
+      }
+      if (clearBtn) {
+        clearBtn.classList.toggle('hidden', !rawQuery);
+      }
+
+      container.innerHTML = `
+        <span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-800">總明細：${rawRecords.length} 筆</span>
+        <span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800">目前篩選顯示：${list.length} 筆</span>
+        <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">完成：${doneCount} 筆</span>
+        <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800">失敗（不納入計算）：${failCount} 筆</span>
+        <span class="px-2.5 py-1 rounded-full bg-white border border-slate-300 text-slate-600">待檢視：${pendingCount} 筆</span>
+        <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">調帳保留：${heldCount} 筆</span>
+      `;
+    }
+
+    function getDetailRowBgClasses(r) {
+      if (isFailedRecord(r)) {
+        return { tr: 'bg-rose-50 hover:bg-rose-100/70', sticky: 'bg-rose-50' };
+      }
+      if (isHeldRecord(r)) {
+        return { tr: 'bg-amber-50 hover:bg-amber-100/70', sticky: 'bg-amber-50' };
+      }
+      if (r[REVIEW_COL_NAME] === '完成') {
+        return { tr: 'bg-emerald-50/40 hover:bg-emerald-50/80', sticky: 'bg-emerald-50' };
+      }
+      return { tr: 'bg-white hover:bg-slate-50', sticky: 'bg-white' };
+    }
+
+    function buildRuleSelectOptions(channel, currentRule) {
+      if (channel === '中信i繳費') {
+        return [
+          `<option value="" ${currentRule === '' ? 'selected' : ''}>（空白）</option>`,
+          ...VALID_RULES.map(rule => `<option value="${rule}" ${currentRule === rule ? 'selected' : ''}>${rule}</option>`)
+        ].join('');
+      }
+      const blankPlaceholder = currentRule === '' ? '<option value="" selected>請選擇</option>' : '';
+      return blankPlaceholder + VALID_RULES.map(rule => `<option value="${rule}" ${currentRule === rule ? 'selected' : ''}>${rule}</option>`).join('');
+    }
+
+    function renderPage1(filtered) {
+      const displayRows = getPage1DisplayRecords(filtered || []);
+      updatePage1Summary(filtered);
+
+      const scrollEl = document.getElementById('p1-table-scroll');
+      const prevScrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
+      const prevScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+
+      const tbody = document.getElementById('p1-detail-tbody');
+      if (displayRows.length === 0) {
+        const rawQuery = getPage1WriteOffRawQuery();
+        const emptyMsg = rawQuery
+          ? `目前無符合銷帳編號「${escapeHtml(rawQuery)}」之明細資料`
+          : '目前無符合篩選條件之明細資料';
+        tbody.innerHTML = `<tr><td colspan="23" class="py-12 text-center text-slate-400 text-sm border-b border-slate-200">${emptyMsg}</td></tr>`;
+        return;
+      }
+
+      const renderTextInput = (r, field, extraClass = '') => `
+        <input type="text" value="${escapeHtml(r[field])}"
+          data-row-id="${r._id}" data-field="${escapeHtml(field)}"
+          onkeydown="handleInlineKeydown(event, this)"
+          onblur="handleInlineEdit(this)"
+          class="inline-edit-control w-full rounded-lg px-2 py-1 text-xs text-slate-800 ${extraClass}" />
+      `;
+
+      const renderNumInput = (r, field, extraClass = '') => `
+        <input type="text" inputmode="decimal" value="${escapeHtml(r[field])}"
+          data-row-id="${r._id}" data-field="${escapeHtml(field)}"
+          onkeydown="handleInlineKeydown(event, this)"
+          onblur="handleInlineEdit(this)"
+          class="inline-edit-control w-full rounded-lg px-2 py-1 text-xs num-col text-slate-800 ${extraClass}" />
+      `;
+
+      tbody.innerHTML = displayRows.map(r => {
+        const bg = getDetailRowBgClasses(r);
+        const isDone = r[REVIEW_COL_NAME] === '完成';
+        const isFail = isFailedRecord(r);
+        const isHeld = isHeldRecord(r);
+
+        const platformOptions = VALID_PLATFORMS.map(p =>
+          `<option value="${p}" ${r['撥款平台'] === p ? 'selected' : ''}>${p}</option>`
+        ).join('');
+
+        const channelOptions = ALLOWED_IMPORT_CHANNELS.map(ch =>
+          `<option value="${ch}" ${r['通路'] === ch ? 'selected' : ''}>${ch}</option>`
+        ).join('');
+
+        const ruleOptions = buildRuleSelectOptions(r['通路'], r['手續費收取規則']);
+
+        return `
+          <tr data-detail-row-id="${r._id}" class="${bg.tr} transition-colors">
+            <!-- 固定左側：銷帳檢視（互斥勾選 完成 / 失敗）+ 已保留徽章 -->
+            <td class="sticky left-0 z-10 ${bg.sticky} border-b border-r border-slate-200 sticky-col-shadow py-2 px-2.5 align-middle">
+              <div class="flex items-center gap-2 whitespace-nowrap">
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border cursor-pointer text-[11px] font-semibold transition ${isDone ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-emerald-50 hover:text-emerald-700'}">
+                  <input type="checkbox" ${isDone ? 'checked' : ''}
+                    data-row-id="${r._id}" data-status="完成"
+                    onchange="toggleReviewStatus(${r._id}, '完成', this.checked)"
+                    class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
+                  完成
+                </label>
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border cursor-pointer text-[11px] font-semibold transition ${isFail ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-rose-50 hover:text-rose-700'}">
+                  <input type="checkbox" ${isFail ? 'checked' : ''}
+                    data-row-id="${r._id}" data-status="失敗"
+                    onchange="toggleReviewStatus(${r._id}, '失敗', this.checked)"
+                    class="w-3.5 h-3.5 accent-rose-600 cursor-pointer" />
+                  失敗
+                </label>
+              </div>
+              ${isHeld ? `<div class="mt-1"><span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[10px] font-bold" title="此筆交易已於第 2 頁調帳中設為保留，不納入後續計算">已保留</span></div>` : ''}
+            </td>
+
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '產單方式')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '客戶類型')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">
+              <select data-row-id="${r._id}" data-field="撥款平台" onchange="handleInlineEdit(this)"
+                class="inline-edit-control w-full rounded-lg px-2 py-1 text-xs font-semibold ${r['撥款平台'] === '金流' ? 'text-indigo-700' : 'text-emerald-700'} cursor-pointer">
+                ${platformOptions}
+              </select>
+            </td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '統一編號', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '客戶名稱', 'font-medium')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '企業編號', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">
+              <select data-row-id="${r._id}" data-field="通路" onchange="handleInlineEdit(this)"
+                class="inline-edit-control w-full rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 cursor-pointer">
+                ${channelOptions}
+              </select>
+            </td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '超商代號', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '郵局代號', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">
+              <select data-row-id="${r._id}" data-field="手續費收取規則" onchange="handleInlineEdit(this)"
+                class="inline-edit-control w-full rounded-lg px-2 py-1 text-xs text-slate-800 cursor-pointer">
+                ${ruleOptions}
+              </select>
+            </td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '銷帳編號', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '繳費金額', 'font-semibold')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '繳費日期', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '銷帳日期', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '入帳日期', 'font-mono')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '通路手續費', 'text-slate-600')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '本行手續費', 'text-slate-600')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '本行拆帳', 'text-slate-600')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '入帳金額', 'font-semibold text-blue-700')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderNumInput(r, '撥款金額', 'font-bold text-emerald-700')}</td>
+            <td class="border-b border-r border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '分行代號', 'font-mono')}</td>
+            <td class="border-b border-slate-200 py-1.5 px-1.5">${renderTextInput(r, '入帳帳號', 'font-mono')}</td>
+          </tr>
+        `;
+      }).join('');
+
+      if (scrollEl) {
+        scrollEl.scrollLeft = prevScrollLeft;
+        scrollEl.scrollTop = prevScrollTop;
+      }
+    }
+
+    /**
+     * 切換「銷帳檢視」互斥勾選狀態（完成 / 失敗，點選已勾選項目可取消回空白待檢視）
+     */
+    function toggleReviewStatus(rowId, status, isChecked) {
+      const target = rawRecords.find(r => r._id === rowId);
+      if (!target) return;
+
+      target[REVIEW_COL_NAME] = isChecked ? status : '';
+      refreshFilterDatalists();
+      renderAllPages();
+
+      if (target[REVIEW_COL_NAME] === '失敗') {
+        showToast(`銷帳編號 ${target['銷帳編號'] || '#' + rowId} 已標記為「失敗」，不納入第 2～4 頁任何計算`, 'info');
+      } else if (target[REVIEW_COL_NAME] === '完成') {
+        showToast(`銷帳編號 ${target['銷帳編號'] || '#' + rowId} 已標記為「完成」`, 'success');
+      } else {
+        showToast(`已取消「銷帳檢視」勾選，恢復為待檢視並納入計算`, 'info');
+      }
+    }
+
+    function handleInlineKeydown(event, el) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        el.blur();
+      }
+    }
+
+    /**
+     * 同步單列 DOM 中由公式自動重算之欄位顯示（避免整表重繪造成 Tab 連續編輯失焦）
+     */
+    function syncDetailRowCalculatedCells(tr, updatedRecord) {
+      if (!tr) return;
+      ['通路手續費', '本行手續費', '本行拆帳', '入帳金額', '撥款金額'].forEach(col => {
+        const input = tr.querySelector(`[data-field="${col}"]`);
+        if (input && document.activeElement !== input) {
+          input.value = updatedRecord[col];
+        }
+      });
+      const ruleSel = tr.querySelector('[data-field="手續費收取規則"]');
+      if (ruleSel) {
+        ruleSel.innerHTML = buildRuleSelectOptions(updatedRecord['通路'], updatedRecord['手續費收取規則']);
+      }
+      const platformSel = tr.querySelector('[data-field="撥款平台"]');
+      if (platformSel) {
+        platformSel.className = `inline-edit-control w-full rounded-lg px-2 py-1 text-xs font-semibold ${updatedRecord['撥款平台'] === '金流' ? 'text-indigo-700' : 'text-emerald-700'} cursor-pointer`;
+      }
+    }
+
+    /**
+     * 第一頁明細全欄位行內編輯處理（依 _id 定位 rawRecords，篩選狀態下亦不錯列）
+     */
+    function handleInlineEdit(el) {
+      const rowId = Number(el.getAttribute('data-row-id'));
+      const field = el.getAttribute('data-field');
+      const idx = rawRecords.findIndex(r => r._id === rowId);
+      if (idx === -1 || !field) return;
+
+      const record = rawRecords[idx];
+      const tr = el.closest('tr');
+      const rawVal = el.value;
+      const trimmedVal = String(rawVal ?? '').trim();
+
+      // 1. 日期欄位檢核與正規化（銷帳日期不可清空）
+      if (DATE_FIELDS.includes(field)) {
+        const oldDate = String(record[field] ?? '').trim();
+        if (trimmedVal === '') {
+          if (field === '銷帳日期') {
+            el.value = oldDate;
+            showToast('「銷帳日期」不可為空白，已還原原值', 'error');
+            return;
+          }
+          if (oldDate === '') return;
+          record[field] = '';
+          refreshFilterDatalists();
+          renderReportPagesOnly();
+          showToast(`已清空「${field}」並同步更新報表`, 'info');
+          return;
+        }
+
+        const parsed = parseAndNormalizeExcelDate(trimmedVal);
+        if (!parsed.valid) {
+          el.value = oldDate;
+          showToast(`「${field}」格式錯誤：${parsed.error}，已還原原值`, 'error');
+          return;
+        }
+
+        el.value = parsed.value;
+        if (parsed.value === oldDate) return;
+
+        record[field] = parsed.value;
+        refreshFilterDatalists();
+        renderReportPagesOnly();
+        showToast(`已更新「${field}」為 ${parsed.value}，並同步連動各報表`, 'success');
+        return;
+      }
+
+      // 2. 數值欄位檢核（繳費金額不可留空；公式基準重跑公式，入帳/撥款金額允許人工覆寫）
+      if (NUMERIC_FIELDS.includes(field)) {
+        const oldNum = toNum(record[field]);
+        if (trimmedVal === '') {
+          if (field === '繳費金額') {
+            el.value = oldNum;
+            showToast('「繳費金額」不可為空白，已還原原值', 'error');
+            return;
+          }
+        }
+        const cleaned = trimmedVal === '' ? '0' : trimmedVal.replace(/,/g, '');
+        const parsedNum = Number(cleaned);
+        if (!Number.isFinite(parsedNum)) {
+          el.value = oldNum;
+          showToast(`「${field}」必須為有效數字，已還原原值`, 'error');
+          return;
+        }
+
+        const rounded = Math.round(parsedNum * 100) / 100;
+        if (rounded === oldNum) {
+          el.value = oldNum;
+          return;
+        }
+
+        if (FORMULA_BASE_NUMERIC_FIELDS.includes(field)) {
+          // 公式基準欄位變更 -> 立即重跑核心公式
+          const recalculated = calculateRowFinancials({ ...record, [field]: rounded });
+          rawRecords[idx] = {
+            ...recalculated,
+            [REVIEW_COL_NAME]: record[REVIEW_COL_NAME],
+            _id: record._id,
+            _isHeld: record._isHeld
+          };
+          el.value = rawRecords[idx][field];
+          syncDetailRowCalculatedCells(tr, rawRecords[idx]);
+          renderReportPagesOnly();
+          showToast(`已修改「${field}」並自動重算入帳金額與撥款金額`, 'success');
+        } else {
+          // 入帳金額 / 撥款金額 -> 允許人工覆寫，不被公式回寫
+          record[field] = rounded;
+          el.value = rounded;
+          renderReportPagesOnly();
+          showToast(`已人工更新「${field}」為 ${formatMoney(rounded)}，並同步連動各報表`, 'info');
+        }
+        return;
+      }
+
+      // 3. 手續費收取規則（非中信i繳費不可設為空白）
+      if (field === '手續費收取規則') {
+        const oldRule = String(record['手續費收取規則'] ?? '').trim();
+        if (trimmedVal === oldRule) return;
+        if (record['通路'] !== '中信i繳費' && trimmedVal === '') {
+          el.value = oldRule;
+          showToast(`通路「${record['通路']}」之手續費收取規則不可為空白`, 'error');
+          return;
+        }
+        const recalculated = calculateRowFinancials({ ...record, '手續費收取規則': trimmedVal });
+        rawRecords[idx] = {
+          ...recalculated,
+          [REVIEW_COL_NAME]: record[REVIEW_COL_NAME],
+          _id: record._id,
+          _isHeld: record._isHeld
+        };
+        syncDetailRowCalculatedCells(tr, rawRecords[idx]);
+        renderReportPagesOnly();
+        showToast(`已更新「手續費收取規則」並重新計算金額`, 'success');
+        return;
+      }
+
+      // 4. 通路（變更後立即重跑核心公式）
+      if (field === '通路') {
+        const oldChannel = String(record['通路'] ?? '').trim();
+        if (trimmedVal === oldChannel) return;
+        const recalculated = calculateRowFinancials({ ...record, '通路': trimmedVal });
+        rawRecords[idx] = {
+          ...recalculated,
+          [REVIEW_COL_NAME]: record[REVIEW_COL_NAME],
+          _id: record._id,
+          _isHeld: record._isHeld
+        };
+        syncDetailRowCalculatedCells(tr, rawRecords[idx]);
+        refreshFilterDatalists();
+        renderReportPagesOnly();
+
+        if (trimmedVal !== '中信i繳費' && !VALID_RULES.includes(rawRecords[idx]['手續費收取規則'])) {
+          showToast(`已變更通路為「${trimmedVal}」，請一併選擇「手續費收取規則」（I內含 / B內含 / E外加）`, 'info');
+        } else {
+          showToast(`已更新「通路」為 ${trimmedVal} 並自動重算金額`, 'success');
+        }
+        return;
+      }
+
+      // 5. 其他文字 / 代號 / 撥款平台欄位
+      const oldVal = String(record[field] ?? '').trim();
+      if (trimmedVal === oldVal) {
+        el.value = oldVal;
+        return;
+      }
+
+      record[field] = trimmedVal;
+      el.value = trimmedVal;
+      if (field === '撥款平台') {
+        syncDetailRowCalculatedCells(tr, record);
+      }
+      refreshFilterDatalists();
+      renderReportPagesOnly();
+      showToast(`已更新「${field}」並同步連動各報表`, 'success');
+    }
+
+    /**
+     * 僅更新第 2～4 頁與第 1 頁摘要統計（供第 1 頁行內編輯時保留表格輸入焦點）
+     */
+    function renderReportPagesOnly() {
+      const filtered = getFilteredRecords();
+      updatePage1Summary(filtered);
+      renderPage2(filtered);
+      renderPage3(filtered);
+      renderPage4(filtered);
+    }
+
+    /**
+     * =====================================================================
+     * 第二頁渲染：自動銷帳上傳查詢 (原第一頁順延)
+     * 排除規則：完全排除「銷帳檢視＝失敗」；「調帳＝保留」保留批次入口但扣除其筆數/金額並附註提示
+     * =====================================================================
+     */
+    function renderPage2(filtered) {
+      const nonFailed = getNonFailedRecords(filtered);
+      const { xunjieMode } = getActiveFilters();
+      const xunjieWrapper = document.getElementById('p2-xunjie-wrapper');
+
+      if (xunjieMode === 'SEPARATE') {
+        const regular = nonFailed.filter(r => !isXunjieRecord(r));
+        const xunjie = nonFailed.filter(r => isXunjieRecord(r));
+
+        renderPage2Platform(regular.filter(r => r['撥款平台'] === '金流'), '金流', 'p2-cashflow-tbody', 'p2-cashflow-count', 'REGULAR');
+        renderPage2Platform(regular.filter(r => r['撥款平台'] === '校務'), '校務', 'p2-school-tbody', 'p2-school-count', 'REGULAR');
+
+        xunjieWrapper.classList.remove('hidden');
+        renderPage2Platform(xunjie.filter(r => r['撥款平台'] === '金流'), '金流', 'p2-xunjie-cashflow-tbody', 'p2-xunjie-cashflow-count', 'XUNJIE');
+        renderPage2Platform(xunjie.filter(r => r['撥款平台'] === '校務'), '校務', 'p2-xunjie-school-tbody', 'p2-xunjie-school-count', 'XUNJIE');
+      } else {
+        xunjieWrapper.classList.add('hidden');
+        renderPage2Platform(nonFailed.filter(r => r['撥款平台'] === '金流'), '金流', 'p2-cashflow-tbody', 'p2-cashflow-count', 'ALL');
+        renderPage2Platform(nonFailed.filter(r => r['撥款平台'] === '校務'), '校務', 'p2-school-tbody', 'p2-school-count', 'ALL');
+      }
+    }
+
+    function renderPage2Platform(records, platform, tbodyId, countBadgeId, scope = 'ALL') {
+      const tbody = document.getElementById(tbodyId);
+      const badge = document.getElementById(countBadgeId);
+      const groups = new Map();
+
+      records.forEach(r => {
+        const channel = getEffectiveChannelCategory(r);
+        const code = getChannelCode(r);
+        const writeOffDate = (r['銷帳日期'] || '').trim();
+        const key = `${channel}||${code}||${writeOffDate}`;
+
+        if (!groups.has(key)) {
+          groups.set(key, {
+            platform,
+            channel,
+            code,
+            writeOffDate,
+            count: 0,     // 有效計算筆數（已扣除保留）
+            amount: 0,    // 有效計算金額（已扣除保留）
+            heldCount: 0  // 該批已保留筆數
+          });
+        }
+        const g = groups.get(key);
+        if (isHeldRecord(r)) {
+          g.heldCount += 1;
+        } else {
+          g.count += 1;
+          g.amount += toNum(r['繳費金額']);
+        }
+      });
+
+      const list = [...groups.values()];
+      badge.textContent = `${list.length} 組批次`;
+
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-sm">此區塊目前無符合篩選條件之資料</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(g => {
+        const safePlatform = escapeHtml(g.platform);
+        const safeChannel = escapeHtml(g.channel);
+        const safeCode = escapeHtml(g.code);
+        const safeDate = escapeHtml(g.writeOffDate);
+        const safeScope = escapeHtml(scope);
+        const heldTipHtml = g.heldCount > 0
+          ? `<span class="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">含保留 ${g.heldCount} 筆</span>`
+          : '';
+
+        return `
+          <tr class="hover:bg-slate-50/90 transition ${g.count === 0 && g.heldCount > 0 ? 'bg-amber-50/30' : ''}">
+            <td class="py-3 px-4 font-semibold text-slate-800">${safeChannel}</td>
+            <td class="py-3 px-4 font-mono text-xs text-slate-600">${safeCode || '<span class="text-slate-300">—</span>'}</td>
+            <td class="py-3 px-4 text-slate-700">${safeDate}</td>
+            <td class="py-3 px-4 num-col font-medium text-slate-800 whitespace-nowrap">${g.count}${heldTipHtml}</td>
+            <td class="py-3 px-4 num-col font-bold text-slate-900">${formatMoney(g.amount)}</td>
+            <td class="py-3 px-4 text-center">
+              <button type="button"
+                data-platform="${safePlatform}" data-channel="${safeChannel}" data-code="${safeCode}" data-date="${safeDate}" data-scope="${safeScope}"
+                onclick="openMergePrintModal(this.dataset.platform, this.dataset.channel, this.dataset.code, this.dataset.date, this.dataset.scope)"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white border border-indigo-200 transition cursor-pointer">
+                合併列印
+              </button>
+            </td>
+            <td class="py-3 px-4 text-center">
+              <button type="button"
+                data-platform="${safePlatform}" data-channel="${safeChannel}" data-code="${safeCode}" data-date="${safeDate}" data-scope="${safeScope}"
+                onclick="openAdjustModal(this.dataset.platform, this.dataset.channel, this.dataset.code, this.dataset.date, this.dataset.scope)"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white border border-amber-200 transition cursor-pointer">
+                調帳
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    /**
+     * =====================================================================
+     * 彈跳視窗 1：合併列印 (上表：補貼通路費、代收本金 / 下表：代收手續費)
+     * 排除規則：同時排除「銷帳檢視＝失敗」與「調帳＝保留」
+     * =====================================================================
+     */
+    function openMergePrintModal(platform, channel, code, writeOffDate, scope = 'ALL') {
+      const batchNonFailed = getNonFailedRecords(getFilteredRecords()).filter(r => {
+        if (scope === 'REGULAR' && isXunjieRecord(r)) return false;
+        if (scope === 'XUNJIE' && !isXunjieRecord(r)) return false;
+        return (
+          r['撥款平台'] === platform &&
+          getEffectiveChannelCategory(r) === channel &&
+          getChannelCode(r) === code &&
+          (r['銷帳日期'] || '').trim() === writeOffDate
+        );
+      });
+
+      const heldCount = batchNonFailed.filter(isHeldRecord).length;
+      const matched = batchNonFailed.filter(r => !isHeldRecord(r));
+
+      const scopeTag = scope === 'XUNJIE' ? '【旬結獨立區塊】' : scope === 'REGULAR' ? '【一般批次區塊】' : '';
+      const heldNote = heldCount > 0 ? ` ｜ 已排除保留 ${heldCount} 筆` : '';
+      document.getElementById('mp-subtitle').textContent =
+        `${scopeTag}撥款平台：${platform} ｜ 通路：${channel} ｜ 代號：${code || '無'} ｜ 銷帳日期：${writeOffDate}（納入計算 ${matched.length} 筆${heldNote}）`;
+
+      // 1. 上表 GROUP BY：通路 + 代號 + 銷帳日期 + 分行代號 + 入帳帳號
+      const topMap = new Map();
+      matched.forEach(r => {
+        const branch = (r['分行代號'] || '').trim();
+        const acct = (r['入帳帳號'] || '').trim();
+        const key = `${branch}||${acct}`;
+        if (!topMap.has(key)) {
+          topMap.set(key, { branch, acct, count: 0, amount: 0, fee: 0, settled: 0, subsidy: 0, disburse: 0 });
+        }
+        const item = topMap.get(key);
+        item.count += 1;
+        item.amount += toNum(r['繳費金額']);
+        item.fee += toNum(r._mergePrintFee);
+        item.settled += toNum(r['入帳金額']);
+        item.subsidy += toNum(r._subsidyFee);
+        item.disburse += toNum(r['撥款金額']);
+      });
+
+      const topRows = [...topMap.values()];
+      document.getElementById('mp-top-tbody').innerHTML = topRows.length
+        ? topRows.map(x => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-mono">${escapeHtml(x.branch)}</td>
+            <td class="py-2.5 px-3 font-mono">${escapeHtml(x.acct)}</td>
+            <td class="py-2.5 px-3 num-col">${x.count}</td>
+            <td class="py-2.5 px-3 num-col font-medium">${formatMoney(x.amount)}</td>
+            <td class="py-2.5 px-3 num-col">${formatMoney(x.fee)}</td>
+            <td class="py-2.5 px-3 num-col">${formatMoney(x.settled)}</td>
+            <td class="py-2.5 px-3 num-col text-purple-700 font-medium">${formatMoney(x.subsidy)}</td>
+            <td class="py-2.5 px-3 num-col font-bold text-slate-900">${formatMoney(x.disburse)}</td>
+          </tr>
+        `).join('')
+        : `<tr><td colspan="8" class="py-6 text-center text-slate-400">無納入計算之資料（可能皆已標記保留或失敗）</td></tr>`;
+
+      // 2. 下表 GROUP BY：通路 + 代號 + 銷帳日期 + 分行代號 + 統一編號 + 客戶名稱
+      const bottomMap = new Map();
+      matched.forEach(r => {
+        const branch = (r['分行代號'] || '').trim();
+        const taxId = (r['統一編號'] || '').trim();
+        const clientName = (r['客戶名稱'] || '').trim();
+        const key = `${branch}||${taxId}||${clientName}`;
+        if (!bottomMap.has(key)) {
+          bottomMap.set(key, { branch, taxId, clientName, count: 0, amount: 0, fee: 0, settled: 0, subsidy: 0, disburse: 0 });
+        }
+        const item = bottomMap.get(key);
+        item.count += 1;
+        item.amount += toNum(r['繳費金額']);
+        item.fee += toNum(r._mergePrintFee);
+        item.settled += toNum(r['入帳金額']);
+        item.subsidy += toNum(r._subsidyFee);
+        item.disburse += toNum(r['撥款金額']);
+      });
+
+      const bottomRows = [...bottomMap.values()];
+      document.getElementById('mp-bottom-tbody').innerHTML = bottomRows.length
+        ? bottomRows.map(x => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-mono">${escapeHtml(x.branch)}</td>
+            <td class="py-2.5 px-3 font-mono">${escapeHtml(x.taxId)}</td>
+            <td class="py-2.5 px-3 font-medium">${escapeHtml(x.clientName)}</td>
+            <td class="py-2.5 px-3 num-col">${x.count}</td>
+            <td class="py-2.5 px-3 num-col font-medium">${formatMoney(x.amount)}</td>
+            <td class="py-2.5 px-3 num-col">${formatMoney(x.fee)}</td>
+            <td class="py-2.5 px-3 num-col">${formatMoney(x.settled)}</td>
+            <td class="py-2.5 px-3 num-col text-purple-700 font-medium">${formatMoney(x.subsidy)}</td>
+            <td class="py-2.5 px-3 num-col font-bold text-slate-900">${formatMoney(x.disburse)}</td>
+          </tr>
+        `).join('')
+        : `<tr><td colspan="9" class="py-6 text-center text-slate-400">無納入計算之資料（可能皆已標記保留或失敗）</td></tr>`;
+
+      openModal('modal-merge-print');
+    }
+
+    /**
+     * =====================================================================
+     * 彈跳視窗 2：調帳 (保留狀態即時寫回 rawRecords，金額試算按鈕維持完全隔離)
+     * =====================================================================
+     */
+    function openAdjustModal(platform, channel, code, writeOffDate, scope = 'ALL') {
+      // 排除「失敗」，但保留顯示已設為「保留」的資料以便檢視與解除保留
+      const matched = getNonFailedRecords(getFilteredRecords())
+        .filter(r => {
+          if (scope === 'REGULAR' && isXunjieRecord(r)) return false;
+          if (scope === 'XUNJIE' && !isXunjieRecord(r)) return false;
+          return (
+            r['撥款平台'] === platform &&
+            getEffectiveChannelCategory(r) === channel &&
+            getChannelCode(r) === code &&
+            (r['銷帳日期'] || '').trim() === writeOffDate
+          );
+        })
+        .map(r => ({ ...r }));
+
+      adjustModalState = {
+        records: matched,
+        mode: 'DEFAULT',
+        platform,
+        channel,
+        code,
+        writeOffDate,
+        scope
+      };
+
+      const scopeTag = scope === 'XUNJIE' ? '【旬結獨立區塊】' : scope === 'REGULAR' ? '【一般批次區塊】' : '';
+      document.getElementById('adj-subtitle').textContent =
+        `${scopeTag}撥款平台：${platform} ｜ 通路：${channel} ｜ 代號：${code || '無'} ｜ 銷帳日期：${writeOffDate}（批次明細共 ${matched.length} 筆，不含失敗資料）`;
+
+      applyAdjustmentMode('DEFAULT', true);
+      openModal('modal-adjust');
+    }
+
+    /**
+     * 切換調帳單筆「保留」狀態，立即寫回全域資料集並連動所有頁面重繪
+     */
+    function toggleHoldRecord(rowId, isHeld) {
+      const realRec = rawRecords.find(r => r._id === rowId);
+      if (realRec) {
+        realRec._isHeld = !!isHeld;
+      }
+
+      const modalRec = adjustModalState.records.find(r => r._id === rowId);
+      if (modalRec) {
+        modalRec._isHeld = !!isHeld;
+      }
+
+      // 保持使用者當前選取的金額試算模式，重繪調帳視窗明細與表尾合計
+      applyAdjustmentMode(adjustModalState.mode, true);
+
+      // 同步重繪第 1～4 頁與頂部狀態摘要
+      updateHeaderAndFilterBadges();
+      renderAllPages();
+
+      const labelNo = (realRec && realRec['銷帳編號']) ? realRec['銷帳編號'] : `#${rowId}`;
+      if (isHeld) {
+        showToast(`已將銷帳編號 ${labelNo} 設為「保留」，不納入後續任何計算`, 'info');
+      } else {
+        showToast(`已解除銷帳編號 ${labelNo} 的「保留」狀態，已恢復納入計算`, 'success');
+      }
+    }
+
+    function applyAdjustmentMode(mode, silent = false) {
+      adjustModalState.mode = mode;
+
+      // 更新按鈕視覺狀態
+      const btnNo = document.getElementById('btn-adj-no-deduct');
+      const btnYes = document.getElementById('btn-adj-deduct');
+
+      btnNo.className = mode === 'NO_DEDUCT'
+        ? 'px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-indigo-600 text-white border-indigo-600 shadow-sm'
+        : 'px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-300 hover:bg-slate-100';
+
+      btnYes.className = mode === 'DEDUCT'
+        ? 'px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-emerald-600 text-white border-emerald-600 shadow-sm'
+        : 'px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-300 hover:bg-slate-100';
+
+      let effCount = 0;
+      let effPay = 0;
+      let effSettled = 0;
+      let effBkFee = 0;
+
+      let heldCount = 0;
+      let heldPay = 0;
+      let heldSettled = 0;
+      let heldBkFee = 0;
+
+      const rowsHtml = adjustModalState.records.map(r => {
+        const payAmt = toNum(r['繳費金額']);
+        const chFee = toNum(r['通路手續費']);
+        const bkFee = toNum(r['本行手續費']);
+        const held = isHeldRecord(r);
+
+        let displaySettled = toNum(r['入帳金額']);
+        if (mode === 'NO_DEDUCT') {
+          displaySettled = payAmt; // 不扣除通路手續費
+        } else if (mode === 'DEDUCT') {
+          displaySettled = payAmt - chFee; // 扣除通路手續費
+        }
+
+        if (held) {
+          heldCount += 1;
+          heldPay += payAmt;
+          heldSettled += displaySettled;
+          heldBkFee += bkFee;
+        } else {
+          effCount += 1;
+          effPay += payAmt;
+          effSettled += displaySettled;
+          effBkFee += bkFee;
+        }
+
+        return `
+          <tr class="${held ? 'bg-amber-50/90 text-slate-500' : 'hover:bg-slate-50'} transition-colors">
+            <td class="py-2.5 px-3 text-center">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg border text-xs font-bold transition ${held ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-300 hover:bg-amber-50 hover:text-amber-800'}">
+                <input type="checkbox" ${held ? 'checked' : ''}
+                  onchange="toggleHoldRecord(${r._id}, this.checked)"
+                  class="w-3.5 h-3.5 accent-amber-600 cursor-pointer" />
+                ${held ? '已保留' : '保留'}
+              </label>
+            </td>
+            <td class="py-2.5 px-4 font-mono text-xs ${held ? 'text-slate-500' : 'text-slate-800'}">
+              ${escapeHtml(r['銷帳編號'])}
+            </td>
+            <td class="py-2.5 px-4 ${held ? 'text-slate-500' : 'text-slate-700'}">${escapeHtml(r['繳費日期'])}</td>
+            <td class="py-2.5 px-4 num-col font-medium">${formatMoney(payAmt)}</td>
+            <td class="py-2.5 px-4 num-col font-bold ${held ? 'text-slate-500' : (mode !== 'DEFAULT' ? 'text-indigo-700' : 'text-slate-900')}">${formatMoney(displaySettled)}</td>
+            <td class="py-2.5 px-4 num-col ${held ? 'text-slate-500' : 'text-slate-700'}">${formatMoney(bkFee)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('adj-tbody').innerHTML = rowsHtml || `<tr><td colspan="6" class="py-6 text-center text-slate-400">無資料</td></tr>`;
+
+      const heldFooterRow = heldCount > 0 ? `
+        <tr class="bg-amber-50 text-amber-900 text-xs font-semibold border-t border-amber-200">
+          <td colspan="3" class="py-2 px-4 text-right">已保留不納入後續計算（共 ${heldCount} 筆）</td>
+          <td class="py-2 px-4 num-col">${formatMoney(heldPay)}</td>
+          <td class="py-2 px-4 num-col">${formatMoney(heldSettled)}</td>
+          <td class="py-2 px-4 num-col">${formatMoney(heldBkFee)}</td>
+        </tr>
+      ` : '';
+
+      document.getElementById('adj-tfoot').innerHTML = `
+        <tr>
+          <td colspan="3" class="py-2.5 px-4 text-right text-xs text-slate-600">有效計算合計（納入計算 ${effCount} 筆）</td>
+          <td class="py-2.5 px-4 num-col">${formatMoney(effPay)}</td>
+          <td class="py-2.5 px-4 num-col text-indigo-700">${formatMoney(effSettled)}</td>
+          <td class="py-2.5 px-4 num-col">${formatMoney(effBkFee)}</td>
+        </tr>
+        ${heldFooterRow}
+      `;
+
+      if (!silent) {
+        const label = mode === 'NO_DEDUCT' ? '已切換為【不扣除通路手續費】試算' :
+                      mode === 'DEDUCT' ? '已切換為【扣除通路手續費】試算' : '已恢復原始公式計算';
+        showToast(label, 'info');
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 第三頁渲染：通路日結報表 (原第二頁順延)
+     * 排除規則：完全排除「銷帳檢視＝失敗」與「調帳＝保留」
+     * =====================================================================
+     */
+    function renderPage3(filtered) {
+      const effective = getEffectiveRecords(filtered);
+      const { xunjieMode } = getActiveFilters();
+      const xunjieWrapper = document.getElementById('p3-xunjie-wrapper');
+
+      if (xunjieMode === 'SEPARATE') {
+        const regular = effective.filter(r => !isXunjieRecord(r));
+        const xunjie = effective.filter(r => isXunjieRecord(r));
+
+        renderPage3Platform(regular.filter(r => r['撥款平台'] === '金流'), 'p3-cashflow-tbody', 'p3-cashflow-tfoot');
+        renderPage3Platform(regular.filter(r => r['撥款平台'] === '校務'), 'p3-school-tbody', 'p3-school-tfoot');
+
+        xunjieWrapper.classList.remove('hidden');
+        renderPage3Platform(xunjie.filter(r => r['撥款平台'] === '金流'), 'p3-xunjie-cashflow-tbody', 'p3-xunjie-cashflow-tfoot');
+        renderPage3Platform(xunjie.filter(r => r['撥款平台'] === '校務'), 'p3-xunjie-school-tbody', 'p3-xunjie-school-tfoot');
+      } else {
+        xunjieWrapper.classList.add('hidden');
+        renderPage3Platform(effective.filter(r => r['撥款平台'] === '金流'), 'p3-cashflow-tbody', 'p3-cashflow-tfoot');
+        renderPage3Platform(effective.filter(r => r['撥款平台'] === '校務'), 'p3-school-tbody', 'p3-school-tfoot');
+      }
+    }
+
+    function renderPage3Platform(records, tbodyId, tfootId) {
+      const tbody = document.getElementById(tbodyId);
+      const tfoot = document.getElementById(tfootId);
+      const groups = new Map();
+
+      records.forEach(r => {
+        const taxId = (r['統一編號'] || '').trim();
+        const clientName = (r['客戶名稱'] || '').trim();
+        const corpId = (r['企業編號'] || '').trim();
+        const channel = getEffectiveChannelCategory(r);
+        const code = getDailyReportChannelCode(r);
+        const writeOffDate = (r['銷帳日期'] || '').trim();
+        // 納入銷帳日期與代號，確保不同天及農金不同超商代號的交易獨立計算、絕不合併
+        const key = `${taxId}||${clientName}||${corpId}||${channel}||${code}||${writeOffDate}`;
+
+        if (!groups.has(key)) {
+          groups.set(key, {
+            taxId, clientName, corpId, channel, code, writeOffDate,
+            count: 0, payAmt: 0, chFee: 0, bkFee: 0, bkSplit: 0, settledAmt: 0, disburseAmt: 0
+          });
+        }
+        const g = groups.get(key);
+        g.count += 1;
+        g.payAmt += toNum(r['繳費金額']);
+        g.chFee += toNum(r['通路手續費']);
+        g.bkFee += toNum(r['本行手續費']);
+        g.bkSplit += toNum(r['本行拆帳']);
+        g.settledAmt += toNum(r['入帳金額']);
+        g.disburseAmt += toNum(r['撥款金額']);
+      });
+
+      const list = [...groups.values()];
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="13" class="py-8 text-center text-slate-400 text-sm">此區塊目前無符合篩選條件之資料</td></tr>`;
+        tfoot.innerHTML = '';
+        return;
+      }
+
+      const totals = { count: 0, payAmt: 0, chFee: 0, bkFee: 0, bkSplit: 0, settledAmt: 0, disburseAmt: 0 };
+
+      tbody.innerHTML = list.map(g => {
+        totals.count += g.count;
+        totals.payAmt += g.payAmt;
+        totals.chFee += g.chFee;
+        totals.bkFee += g.bkFee;
+        totals.bkSplit += g.bkSplit;
+        totals.settledAmt += g.settledAmt;
+        totals.disburseAmt += g.disburseAmt;
+
+        return `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-3 px-3 font-mono text-xs text-slate-700">${escapeHtml(g.taxId)}</td>
+            <td class="py-3 px-3 font-semibold text-slate-800">${escapeHtml(g.clientName)}</td>
+            <td class="py-3 px-3 font-mono text-xs text-slate-600">${escapeHtml(g.corpId)}</td>
+            <td class="py-3 px-3 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(g.channel)}</td>
+            <td class="py-3 px-3 font-mono text-xs text-slate-600">${escapeHtml(g.code) || '<span class="text-slate-300">—</span>'}</td>
+            <td class="py-3 px-3 text-slate-700 whitespace-nowrap">${escapeHtml(g.writeOffDate)}</td>
+            <td class="py-3 px-3 num-col">${g.count}</td>
+            <td class="py-3 px-3 num-col font-medium">${formatMoney(g.payAmt)}</td>
+            <td class="py-3 px-3 num-col text-slate-600">${formatMoney(g.chFee)}</td>
+            <td class="py-3 px-3 num-col text-slate-600">${formatMoney(g.bkFee)}</td>
+            <td class="py-3 px-3 num-col text-slate-600">${formatMoney(g.bkSplit)}</td>
+            <td class="py-3 px-3 num-col font-medium text-blue-700">${formatMoney(g.settledAmt)}</td>
+            <td class="py-3 px-3 num-col font-bold text-emerald-700">${formatMoney(g.disburseAmt)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      tfoot.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-3 px-3 text-right tracking-wider">小計</td>
+          <td class="py-3 px-3 num-col">${totals.count}</td>
+          <td class="py-3 px-3 num-col">${formatMoney(totals.payAmt)}</td>
+          <td class="py-3 px-3 num-col">${formatMoney(totals.chFee)}</td>
+          <td class="py-3 px-3 num-col">${formatMoney(totals.bkFee)}</td>
+          <td class="py-3 px-3 num-col">${formatMoney(totals.bkSplit)}</td>
+          <td class="py-3 px-3 num-col text-blue-800">${formatMoney(totals.settledAmt)}</td>
+          <td class="py-3 px-3 num-col text-emerald-800">${formatMoney(totals.disburseAmt)}</td>
+        </tr>
+      `;
+    }
+
+    /**
+     * =====================================================================
+     * 第四頁渲染：整批撥款申請 (原第三頁順延)
+     * 排除規則：完全排除「銷帳檢視＝失敗」與「調帳＝保留」
+     * =====================================================================
+     */
+    function renderPage4(filtered) {
+      const effective = getEffectiveRecords(filtered);
+      const { xunjieMode } = getActiveFilters();
+      const xunjieWrapper = document.getElementById('p4-xunjie-wrapper');
+
+      if (xunjieMode === 'SEPARATE') {
+        const regular = effective.filter(r => !isXunjieRecord(r));
+        const xunjie = effective.filter(r => isXunjieRecord(r));
+
+        renderPage4Platform(regular.filter(r => r['撥款平台'] === '金流'), 'p4-cashflow-grid', 'indigo');
+        renderPage4Platform(regular.filter(r => r['撥款平台'] === '校務'), 'p4-school-grid', 'emerald');
+
+        xunjieWrapper.classList.remove('hidden');
+        renderPage4Platform(xunjie.filter(r => r['撥款平台'] === '金流'), 'p4-xunjie-cashflow-grid', 'amber');
+        renderPage4Platform(xunjie.filter(r => r['撥款平台'] === '校務'), 'p4-xunjie-school-grid', 'amber');
+      } else {
+        xunjieWrapper.classList.add('hidden');
+        renderPage4Platform(effective.filter(r => r['撥款平台'] === '金流'), 'p4-cashflow-grid', 'indigo');
+        renderPage4Platform(effective.filter(r => r['撥款平台'] === '校務'), 'p4-school-grid', 'emerald');
+      }
+    }
+
+    function renderPage4Platform(records, gridId, theme) {
+      const grid = document.getElementById(gridId);
+      const groups = new Map();
+
+      records.forEach(r => {
+        const rawChannel = (r['通路'] || '').trim();
+        const writeOffDate = (r['銷帳日期'] || '').trim();
+
+        // 郵局依實際代號視為獨立類別（如 郵局50233151、郵局50233164）；其餘通路（含農金）同日彙總成一區
+        const channelDisplayKey = getEffectiveChannelCategory(r);
+
+        const groupKey = `${channelDisplayKey}||${writeOffDate}`;
+        if (!groups.has(groupKey)) {
+          groups.set(groupKey, {
+            title: channelDisplayKey,
+            writeOffDate,
+            isPostOffice: rawChannel === '郵局',
+            count: 0,
+            collectionCount: 0, // 代收款項交易筆數（所有交易筆數）
+            collectionAmt: 0,   // 代收款項（每筆的撥款金額加總）
+            agencyFeeCount: 0,  // 代收手續費交易筆數（本行手續費有數字者）
+            agencyFee: 0,       // 代收手續費（僅計算本行手續費加總）
+            subsidyCount: 0,    // 貼補通路費交易筆數（補貼通路費有數字者）
+            subsidyFee: 0       // 貼補通路費（補貼通路費有數字才加總）
+          });
+        }
+
+        const g = groups.get(groupKey);
+        g.count += 1;
+
+        // 1. 代收款項：所有交易皆計入筆數，金額為每筆的撥款金額加總
+        g.collectionCount += 1;
+        g.collectionAmt += toNum(r['撥款金額']);
+
+        // 2. 代收手續費：郵局 B內含依最新規則計算「通路手續費 + 本行手續費」(_batchAgencyFee)；其餘維持僅計算本行手續費加總
+        const isPostOfficeB = rawChannel === '郵局' && (r['手續費收取規則'] || '').trim() === 'B內含';
+        const agencyFeeVal = isPostOfficeB ? toNum(r._batchAgencyFee) : toNum(r['本行手續費']);
+        if (agencyFeeVal !== 0) {
+          g.agencyFeeCount += 1;
+          g.agencyFee += agencyFeeVal;
+        }
+
+        // 3. 貼補通路費：補貼通路費欄位有數字（非 0）才計入交易筆數與金額加總
+        const subsidy = toNum(r._subsidyFee);
+        if (subsidy !== 0) {
+          g.subsidyCount += 1;
+          g.subsidyFee += subsidy;
+        }
+      });
+
+      const list = [...groups.values()];
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="col-span-full py-8 text-center text-slate-400 text-sm">此區塊目前無符合篩選條件之資料</div>`;
+        return;
+      }
+
+      const borderAccent = theme === 'indigo'
+        ? 'border-indigo-100 hover:border-indigo-300'
+        : theme === 'amber'
+          ? 'border-amber-200 hover:border-amber-400'
+          : 'border-emerald-100 hover:border-emerald-300';
+      const badgeAccent = theme === 'indigo'
+        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+        : theme === 'amber'
+          ? 'bg-amber-50 text-amber-800 border-amber-200'
+          : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+      grid.innerHTML = list.map(g => `
+        <div class="bg-white rounded-2xl border ${borderAccent} p-4 shadow-xs transition flex flex-col justify-between">
+          <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <span class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md border ${badgeAccent} mb-1">
+                ${g.isPostOffice ? '郵局獨立代號' : '通路批次'}
+              </span>
+              <h4 class="text-base font-bold text-slate-900">${escapeHtml(g.title)}</h4>
+            </div>
+            <div class="text-right text-xs text-slate-500">
+              <div>銷帳日期：<span class="font-semibold text-slate-700">${escapeHtml(g.writeOffDate)}</span></div>
+              <div class="mt-0.5">總交易筆數：<span class="font-semibold text-slate-700">${g.count} 筆</span></div>
+            </div>
+          </div>
+
+          <!-- 欄位由上而下垂直排列：代收款項、代收手續費、貼補通路費（各自顯示對應交易筆數與金額） -->
+          <div class="mt-3 space-y-2.5 text-sm">
+            <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-slate-50">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-slate-700">代收款項</span>
+                <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700">${g.collectionCount} 筆</span>
+              </div>
+              <span class="font-bold text-slate-900 num-col">${formatMoney(g.collectionAmt)}</span>
+            </div>
+            <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-slate-50">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-slate-700">代收手續費</span>
+                <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${g.agencyFeeCount} 筆</span>
+              </div>
+              <span class="font-bold text-amber-700 num-col">${formatMoney(g.agencyFee)}</span>
+            </div>
+            <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-slate-50">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-slate-700">貼補通路費</span>
+                <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">${g.subsidyCount} 筆</span>
+              </div>
+              <span class="font-bold text-purple-700 num-col">${formatMoney(g.subsidyFee)}</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    /**
+     * =====================================================================
+     * 分頁切換與第五頁公式即時驗算器
+     * =====================================================================
+     */
+    function switchTab(tabNum) {
+      currentTab = tabNum;
+      document.querySelectorAll('.page-view').forEach((el, idx) => {
+        if (idx + 1 === tabNum) {
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
+        if (idx + 1 === tabNum) {
+          btn.className = 'tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer bg-white text-slate-900 shadow-sm';
+        } else {
+          btn.className = 'tab-btn px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer text-slate-300 hover:bg-slate-800 hover:text-white';
+        }
+      });
+
+      // 第五頁為公式對照表，隱藏全域資料篩選列；前四頁顯示篩選列
+      const filterBar = document.getElementById('global-filter-bar');
+      if (filterBar) {
+        if (tabNum === 5) {
+          filterBar.classList.add('hidden');
+        } else {
+          filterBar.classList.remove('hidden');
+        }
+      }
+    }
+
+    function runFormulaSimulator() {
+      const sample = calculateRowFinancials({
+        '通路': document.getElementById('sim-channel').value,
+        '手續費收取規則': document.getElementById('sim-rule').value,
+        '繳費金額': document.getElementById('sim-amount').value,
+        '通路手續費': document.getElementById('sim-ch-fee').value,
+        '本行手續費': document.getElementById('sim-bk-fee').value,
+        '本行拆帳': 0
+      });
+
+      const items = [
+        { label: '代收款項 / 繳款金額', val: sample._collectionAmt, color: 'text-slate-900' },
+        { label: '入帳金額', val: sample['入帳金額'], color: 'text-blue-700' },
+        { label: '撥款金額', val: sample['撥款金額'], color: 'text-emerald-700' },
+        { label: '補貼 / 貼補通路費', val: sample._subsidyFee, color: 'text-purple-700' },
+        { label: '手續費 (合併列印)', val: sample._mergePrintFee, color: 'text-amber-700' },
+        { label: '代收手續費 (整批撥款)', val: sample._batchAgencyFee, color: 'text-rose-700' }
+      ];
+
+      document.getElementById('sim-result').innerHTML = items.map(it => `
+        <div class="bg-white border border-slate-200 rounded-xl p-3">
+          <div class="text-[11px] font-medium text-slate-500">${it.label}</div>
+          <div class="text-base font-bold mt-1 num-col ${it.color}">${formatMoney(it.val)}</div>
+        </div>
+      `).join('');
+    }
+
+    function resetToSampleData() {
+      const writeOffInput = document.getElementById('p1-search-writeoff');
+      if (writeOffInput) writeOffInput.value = '';
+      rawRecords = getSampleRecords();
+      refreshFilterDatalists();
+      clearFilters();
+      showToast('已重置為系統預設範例資料', 'success');
+    }
+
+    /**
+     * =====================================================================
+     * Modal 開關與全域渲染入口
+     * =====================================================================
+     */
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    }
+
+    function renderAllPages() {
+      const filtered = getFilteredRecords();
+      renderPage1(filtered);
+      renderPage2(filtered);
+      renderPage3(filtered);
+      renderPage4(filtered);
+    }
+
+    // 視窗載入初始化
+    function initApp() {
+      rawRecords = getSampleRecords();
+      refreshFilterDatalists();
+      onFilterChange();
+      runFormulaSimulator();
+    }
+
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
