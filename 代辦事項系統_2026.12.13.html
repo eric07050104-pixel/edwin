@@ -1,0 +1,2237 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>代辦追蹤系統 | Smart To-Do & Routine Tracker</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- SheetJS (XLSX) 用於 Excel 匯入與匯出 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <!-- Font Awesome 圖示庫 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ==========================================================================
+       色彩系統與護眼主題變數 (淺奶茶護眼模式 / 柔和深岩灰夜間模式)
+       ========================================================================== */
+    :root {
+      --bg-app: #F5F2EB;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #ECE7DD;
+      --bg-hover: #F9F7F3;
+      --border-color: #DFD8CC;
+      --text-main: #2A2826;
+      --text-muted: #6C6761;
+      --accent: #2F6685;
+      --accent-hover: #234F68;
+      --accent-soft: #E5EFF5;
+      --shadow-sm: 0 1px 3px rgba(42, 40, 38, 0.06);
+      --shadow-md: 0 6px 18px rgba(42, 40, 38, 0.08);
+    }
+
+    html.dark {
+      --bg-app: #171A21;
+      --bg-card: #21252E;
+      --bg-subtle: #2A2F3B;
+      --bg-hover: #272C37;
+      --border-color: #363C4A;
+      --text-main: #ECEEF2;
+      --text-muted: #9BA3B0;
+      --accent: #5596BD;
+      --accent-hover: #6BA8CC;
+      --accent-soft: rgba(85, 150, 189, 0.16);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      transition: background-color 0.2s ease, color 0.2s ease;
+      overflow-x: hidden;
+    }
+
+    .app-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .app-card:hover {
+      box-shadow: var(--shadow-md);
+    }
+
+    .app-subtle {
+      background-color: var(--bg-subtle);
+      border-color: var(--border-color);
+    }
+
+    .app-input {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .app-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: #FFFFFF;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(120, 115, 108, 0.3);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(120, 115, 108, 0.5);
+    }
+
+    /* 分頁按鈕動畫 */
+    .tab-btn {
+      position: relative;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background-color: var(--accent);
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(47, 102, 133, 0.28);
+    }
+
+    /* Toast 動畫 */
+    @keyframes slideUpFade {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.22s ease forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ========================================================================
+       頂部全域工具列 (Header)
+       ======================================================================== -->
+  <header class="sticky top-0 z-30 border-b backdrop-blur-md" style="background-color: color-mix(in srgb, var(--bg-card) 92%, transparent); border-color: var(--border-color);">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌與標題 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm" style="background-color: var(--accent);">
+          <i class="fa-solid fa-list-check text-lg"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">代辦追蹤系統</h1>
+            <span id="todayDateDisplay" class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full app-subtle font-medium" style="color: var(--text-muted);"></span>
+          </div>
+          <p class="text-xs" style="color: var(--text-muted);">智慧任務分類・例行週期推進・Excel 雙向同步</p>
+        </div>
+      </div>
+
+      <!-- 右側全域操作按鈕 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- 新增代辦主按鈕 -->
+        <button onclick="openTaskModal('create')" class="btn-primary px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm cursor-pointer">
+          <i class="fa-solid fa-plus"></i>
+          <span>新增代辦</span>
+        </button>
+
+        <!-- 匯入 Excel 按鈕 -->
+        <label for="excelFileInput" class="app-card hover:opacity-90 px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 cursor-pointer select-none">
+          <i class="fa-solid fa-file-import text-emerald-600 dark:text-emerald-400"></i>
+          <span>匯入 Excel</span>
+        </label>
+        <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelFileSelect(event)" />
+
+        <!-- 匯出 Excel 按鈕 -->
+        <button onclick="openExportModal()" class="app-card hover:opacity-90 px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-file-export text-sky-600 dark:text-sky-400"></i>
+          <span>匯出 Excel</span>
+        </button>
+
+        <!-- 護眼淺色 / 深色模式切換 -->
+        <button onclick="toggleTheme()" id="themeToggleBtn" title="切換護眼淺色 / 深色主題" class="app-card w-10 h-10 rounded-xl flex items-center justify-center text-sm cursor-pointer">
+          <i class="fa-solid fa-moon"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         五大功能分頁導覽列 (5 Navigation Tabs)
+         ====================================================================== -->
+    <nav class="max-w-7xl mx-auto px-3 sm:px-6 pb-3 pt-1 overflow-x-auto">
+      <div class="flex items-center gap-1.5 sm:gap-2 min-w-max">
+        <button onclick="switchTab('all')" id="tab-all" class="tab-btn active px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-layer-group"></i>
+          <span>1. 代辦清單</span>
+          <span id="badge-all" class="px-2 py-0.5 text-xs rounded-full bg-black/15 text-current font-bold">0</span>
+        </button>
+
+        <button onclick="switchTab('today')" id="tab-today" class="tab-btn app-card px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-star text-amber-500"></i>
+          <span>2. 今日要做</span>
+          <span id="badge-today" class="px-2 py-0.5 text-xs rounded-full app-subtle font-bold">0</span>
+        </button>
+
+        <button onclick="switchTab('tracking')" id="tab-tracking" class="tab-btn app-card px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-binoculars text-indigo-500"></i>
+          <span>3. 代辦追蹤</span>
+          <span id="badge-tracking" class="px-2 py-0.5 text-xs rounded-full app-subtle font-bold">0</span>
+        </button>
+
+        <button onclick="switchTab('routine')" id="tab-routine" class="tab-btn app-card px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-arrows-rotate text-teal-600 dark:text-teal-400"></i>
+          <span>4. 例行代辦</span>
+          <span id="badge-routine" class="px-2 py-0.5 text-xs rounded-full app-subtle font-bold">0</span>
+        </button>
+
+        <button onclick="switchTab('completed')" id="tab-completed" class="tab-btn app-card px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-circle-check text-emerald-600 dark:text-emerald-400"></i>
+          <span>5. 完成代辦紀錄區</span>
+          <span id="badge-completed" class="px-2 py-0.5 text-xs rounded-full app-subtle font-bold">0</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- ========================================================================
+       主內容區 (Toolbar + Task List)
+       ======================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-4">
+
+    <!-- 動態篩選、搜尋與檢視控制工具列 -->
+    <section id="dynamicToolbar" class="app-card rounded-2xl p-4 space-y-3">
+      <!-- 由 JavaScript 根據目前所在分頁動態渲染最合適的搜尋、排序與統計控制項 -->
+    </section>
+
+    <!-- 代辦清單 / 分組區塊顯示容器 -->
+    <section id="taskListContainer" class="space-y-3 pb-12">
+      <!-- 由 JavaScript 渲染清單或歸類群組 -->
+    </section>
+
+  </main>
+
+  <!-- ========================================================================
+       完整新增 / 編輯 / 複製代辦彈窗 (Full Task Modal)
+       ======================================================================== -->
+  <div id="taskModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-xs overflow-y-auto">
+    <div class="app-card w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden my-auto animate-fadeIn">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b flex items-center justify-between" style="border-color: var(--border-color); background-color: var(--bg-subtle);">
+        <div class="flex items-center gap-2.5">
+          <span id="modalIconBadge" class="w-8 h-8 rounded-lg flex items-center justify-center text-white text-sm" style="background-color: var(--accent);">
+            <i class="fa-solid fa-pen-to-square"></i>
+          </span>
+          <div>
+            <h2 id="taskModalTitle" class="text-base sm:text-lg font-bold">新增代辦事項</h2>
+            <p id="taskModalSubtitle" class="text-xs" style="color: var(--text-muted);">填寫完整資訊以便分類、追蹤與提醒</p>
+          </div>
+        </div>
+        <button onclick="closeTaskModal()" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/10 cursor-pointer">
+          <i class="fa-solid fa-xmark text-base"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body Form -->
+      <form id="taskForm" onsubmit="handleTaskFormSubmit(event)" class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        <input type="hidden" id="formTaskId" />
+
+        <!-- 第一列：代辦類型 & 代辦名稱 -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-1">
+            <label class="block text-xs font-bold mb-1.5">代辦類型 <span class="text-red-500">*</span></label>
+            <input type="text" id="formType" list="existingTypesDatalist" required placeholder="例如：專案開發、行政"
+              class="app-input w-full px-3 py-2.5 rounded-xl text-sm font-medium" />
+            <datalist id="existingTypesDatalist"></datalist>
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold mb-1.5">代辦名稱 <span class="text-red-500">*</span></label>
+            <input type="text" id="formTitle" required placeholder="輸入具體任務名稱..."
+              class="app-input w-full px-3 py-2.5 rounded-xl text-sm font-semibold" />
+          </div>
+        </div>
+
+        <!-- 第二列：期限 & 對應窗口 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold">期限（截止日期）</label>
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="setQuickDueDate(0)" class="text-[11px] px-2 py-0.5 rounded-md app-subtle hover:opacity-80 font-medium cursor-pointer">今天</button>
+                <button type="button" onclick="setQuickDueDate(1)" class="text-[11px] px-2 py-0.5 rounded-md app-subtle hover:opacity-80 font-medium cursor-pointer">明天</button>
+                <button type="button" onclick="setQuickDueDate(7)" class="text-[11px] px-2 py-0.5 rounded-md app-subtle hover:opacity-80 font-medium cursor-pointer">+7天</button>
+                <button type="button" onclick="clearDueDate()" class="text-[11px] px-2 py-0.5 rounded-md text-red-500 hover:bg-red-500/10 font-medium cursor-pointer">清除</button>
+              </div>
+            </div>
+            <input type="date" id="formDueDate" class="app-input w-full px-3 py-2.5 rounded-xl text-sm" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold mb-1.5">對應窗口</label>
+            <input type="text" id="formContact" list="existingContactsDatalist" placeholder="例如：王小明、資訊部、外部廠商"
+              class="app-input w-full px-3 py-2.5 rounded-xl text-sm" />
+            <datalist id="existingContactsDatalist"></datalist>
+          </div>
+        </div>
+
+        <!-- 第三列：例行週期 & 例行設定 -->
+        <div class="p-3.5 rounded-xl app-subtle border space-y-3" style="border-color: var(--border-color);">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label class="block text-xs font-bold mb-1.5">
+                <i class="fa-solid fa-arrows-rotate mr-1 text-teal-600 dark:text-teal-400"></i>例行週期
+              </label>
+              <select id="formRoutineCycle" onchange="handleRoutineCycleChange()" class="app-input w-full px-3 py-2.5 rounded-xl text-sm font-medium">
+                <option value="none">無（單次代辦）</option>
+                <option value="daily">每日</option>
+                <option value="weekly">每週</option>
+                <option value="monthly">每月</option>
+                <option value="yearly">每年</option>
+              </select>
+            </div>
+
+            <div id="routineSettingWrapper" class="hidden">
+              <label id="routineSettingLabel" class="block text-xs font-bold mb-1.5">例行設定</label>
+              <div class="flex items-center gap-2">
+                <input type="text" id="formRoutineSetting" placeholder="例如：5（代表每月5號）"
+                  class="app-input w-full px-3 py-2.5 rounded-xl text-sm" />
+              </div>
+            </div>
+          </div>
+          <p id="routineHelpText" class="text-xs hidden" style="color: var(--text-muted);">
+            <i class="fa-solid fa-circle-info mr-1"></i>提示：設定例行週期後，勾選「完成」時系統會自動紀錄本次完成，並直接產生下一期的代辦事項。
+          </p>
+        </div>
+
+        <!-- 第四列：快速屬性開關（今日要做 / 代辦追蹤 / 完成狀態） -->
+        <div>
+          <label class="block text-xs font-bold mb-2">快速標記與狀態設定</label>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <!-- 今日要做 -->
+            <label class="app-card p-3 rounded-xl flex items-center justify-between cursor-pointer select-none">
+              <span class="flex items-center gap-2 text-sm font-semibold">
+                <i class="fa-solid fa-star text-amber-500"></i>今日要做
+              </span>
+              <input type="checkbox" id="formDoToday" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" />
+            </label>
+
+            <!-- 代辦追蹤 -->
+            <label class="app-card p-3 rounded-xl flex items-center justify-between cursor-pointer select-none">
+              <span class="flex items-center gap-2 text-sm font-semibold">
+                <i class="fa-solid fa-binoculars text-indigo-500"></i>代辦追蹤
+              </span>
+              <input type="checkbox" id="formIsTracking" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
+            </label>
+
+            <!-- 完成狀態 -->
+            <label class="app-card p-3 rounded-xl flex items-center justify-between cursor-pointer select-none">
+              <span class="flex items-center gap-2 text-sm font-semibold">
+                <i class="fa-solid fa-circle-check text-emerald-600"></i>已完成
+              </span>
+              <input type="checkbox" id="formCompleted" onchange="handleFormCompletedToggle()" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
+            </label>
+          </div>
+        </div>
+
+        <!-- 完成日期（僅在勾選「已完成」時顯示） -->
+        <div id="formCompletedDateWrapper" class="hidden p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+          <label class="block text-xs font-bold mb-1.5 text-emerald-700 dark:text-emerald-400">完成日期（預設為今日）</label>
+          <input type="date" id="formCompletedDate" class="app-input w-full sm:w-1/2 px-3 py-2 rounded-xl text-sm" />
+        </div>
+
+        <!-- 第五列：備註 -->
+        <div>
+          <label class="block text-xs font-bold mb-1.5">備註說明</label>
+          <textarea id="formNote" rows="3" placeholder="輸入補充細節、進度紀錄或相關連結..."
+            class="app-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"></textarea>
+        </div>
+
+        <!-- Modal Footer 按鈕 -->
+        <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-2" style="border-color: var(--border-color);">
+          <span class="text-xs hidden sm:inline" style="color: var(--text-muted);">快捷鍵：Ctrl + Enter 快速儲存</span>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="closeTaskModal()" class="app-card px-4 py-2.5 rounded-xl text-sm font-semibold hover:opacity-80 cursor-pointer">
+              取消
+            </button>
+            <button type="submit" id="taskModalSubmitBtn" class="btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm cursor-pointer">
+              <i class="fa-solid fa-check"></i>
+              <span>儲存代辦</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Excel 匯入預覽與模式選擇彈窗 (Import Preview Modal)
+       ======================================================================== -->
+  <div id="importModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div class="app-card w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b flex items-center justify-between" style="border-color: var(--border-color); background-color: var(--bg-subtle);">
+        <h3 class="text-base font-bold flex items-center gap-2">
+          <i class="fa-solid fa-file-excel text-emerald-600"></i>
+          <span>Excel 智慧解析完成</span>
+        </h3>
+        <button onclick="closeImportModal()" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/10 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div id="importSummaryBox" class="p-3.5 rounded-xl app-subtle text-sm space-y-1"></div>
+
+        <div>
+          <p class="text-xs font-bold mb-2" style="color: var(--text-muted);">前 3 筆資料預覽：</p>
+          <div id="importPreviewList" class="space-y-2 max-h-48 overflow-y-auto text-xs"></div>
+        </div>
+
+        <div class="pt-2 border-t space-y-2" style="border-color: var(--border-color);">
+          <p class="text-xs font-semibold" style="color: var(--text-muted);">請選擇匯入方式：</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button onclick="confirmExcelImport('append')" class="btn-primary px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer">
+              <i class="fa-solid fa-folder-plus"></i>
+              <span>合併新增（保留現有資料）</span>
+            </button>
+            <button onclick="confirmExcelImport('replace')" class="px-4 py-3 rounded-xl text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center gap-2 cursor-pointer">
+              <i class="fa-solid fa-rotate"></i>
+              <span>覆蓋取代（清空並載入）</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Excel 匯出選項彈窗 (Export Options Modal)
+       ======================================================================== -->
+  <div id="exportModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div class="app-card w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b flex items-center justify-between" style="border-color: var(--border-color); background-color: var(--bg-subtle);">
+        <h3 class="text-base font-bold flex items-center gap-2">
+          <i class="fa-solid fa-file-export text-sky-600"></i>
+          <span>匯出 Excel 報表</span>
+        </h3>
+        <button onclick="closeExportModal()" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/10 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3">
+        <button onclick="exportToExcel('all')" class="w-full app-card hover:border-sky-500 p-3.5 rounded-xl text-left flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-sm font-bold">匯出全部代辦資料（含未完成與已完成）</div>
+            <div class="text-xs" style="color: var(--text-muted);">完整備份所有 11 個標準欄位</div>
+          </div>
+          <i class="fa-solid fa-download text-sky-600"></i>
+        </button>
+
+        <button onclick="exportToExcel('current')" class="w-full app-card hover:border-sky-500 p-3.5 rounded-xl text-left flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-sm font-bold">匯出目前分頁／篩選結果</div>
+            <div class="text-xs" style="color: var(--text-muted);">僅匯出目前畫面上顯示的清單項目</div>
+          </div>
+          <i class="fa-solid fa-filter text-sky-600"></i>
+        </button>
+
+        <button onclick="exportToExcel('template')" class="w-full app-subtle hover:opacity-90 p-3.5 rounded-xl text-left flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-sm font-bold">下載標準空白範本 Excel</div>
+            <div class="text-xs" style="color: var(--text-muted);">內含標準 11 欄位標題列，方便批次填寫</div>
+          </div>
+          <i class="fa-solid fa-table text-emerald-600"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       自訂確認對話框 (Custom Confirmation Modal - 取代原生 confirm)
+       ======================================================================== -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div class="app-card w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-red-500/15 text-red-600 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+        </div>
+        <div>
+          <h3 id="confirmModalTitle" class="text-base font-bold">確認刪除</h3>
+          <p id="confirmModalMessage" class="text-sm mt-1" style="color: var(--text-muted);">確定要刪除此筆代辦事項嗎？此操作無法復原。</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button onclick="closeConfirmModal()" class="app-card px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer">取消</button>
+        <button id="confirmModalOkBtn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer">確定執行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Toast 訊息提示區 (Bottom-Right Notification Stack)
+       ======================================================================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- ========================================================================
+       核心應用程式邏輯 (JavaScript)
+       ======================================================================== -->
+  <script>
+    /* ========================================================================
+       1. 全域狀態與常數定義
+       ======================================================================== */
+    const STORAGE_KEY = 'todo_tracker_data_v1';
+    const INIT_FLAG_KEY = 'todo_tracker_initialized_v1';
+    const THEME_KEY = 'todo_tracker_theme_v1';
+
+    // 週期顯示對照表
+    const CYCLE_LABELS = {
+      none: '無',
+      daily: '每日',
+      weekly: '每週',
+      monthly: '每月',
+      yearly: '每年'
+    };
+
+    // 應用程式狀態
+    let tasks = [];
+    let currentTab = 'all'; // 'all' | 'today' | 'tracking' | 'routine' | 'completed'
+
+    // 各分頁篩選與排序狀態
+    let viewState = {
+      all: {
+        searchName: '',
+        filterType: '',     // 空字串代表全部類型；有值則精準篩選該類型
+        sortBy: 'createdAt', // 'createdAt' (新增時間由近到遠) | 'dueDate' (期限由近到遠)
+        groupByType: false
+      },
+      today: {
+        searchName: '',
+        groupByType: false
+      },
+      tracking: {
+        searchName: '',
+        groupBy: 'none' // 'none' | 'type' | 'contact'
+      },
+      routine: {
+        searchName: '',
+        groupByType: false
+      },
+      completed: {
+        selectedMetricDate: '', // 預設為今日 YYYY-MM-DD
+        sortBy: 'completedDate', // 'completedDate' | 'dueDate'
+        groupByType: false,
+        searchName: ''
+      }
+    };
+
+    // 暫存待匯入的 Excel 解析結果
+    let pendingImportTasks = [];
+    let confirmCallback = null;
+
+    /* ========================================================================
+       2. 日期與時間計算工具函式 (嚴格採用本地時區，避免 UTC 跨日誤差)
+       ======================================================================== */
+
+    /**
+     * 取得今日本地日期字串 YYYY-MM-DD
+     */
+    function getTodayStr() {
+      const now = new Date();
+      return formatDateToYMD(now);
+    }
+
+    /**
+     * 將 Date 物件格式化為 YYYY-MM-DD
+     */
+    function formatDateToYMD(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    /**
+     * 將 YYYY-MM-DD 安全解析為本地午夜 Date 物件
+     */
+    function parseYMDToLocalDate(ymdStr) {
+      if (!ymdStr || typeof ymdStr !== 'string') return null;
+      const clean = ymdStr.trim().replace(/\//g, '-');
+      const parts = clean.split('-');
+      if (parts.length !== 3) return null;
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+      return new Date(y, m - 1, d);
+    }
+
+    /**
+     * 計算期限距離今日的剩餘天數
+     * 回傳 null 表示無期限；< 0 表示逾期；0 表示今天到期；> 0 表示剩餘天數
+     */
+    function getRemainingDays(dueDateStr) {
+      const due = parseYMDToLocalDate(dueDateStr);
+      if (!due) return null;
+      const today = parseYMDToLocalDate(getTodayStr());
+      const diffMs = due.getTime() - today.getTime();
+      return Math.round(diffMs / (1000 * 60 * 60 * 24));
+    }
+
+    /**
+     * 產生剩餘天數顯示資訊與是否觸發「小於3天紅色警示」
+     */
+    function getDeadlineBadgeInfo(dueDateStr) {
+      const days = getRemainingDays(dueDateStr);
+      if (days === null) return null;
+
+      const isUrgent = days < 3; // 小於三天（包含 2天、1天、今天0天、以及逾期負數）
+      let text = '';
+      if (days < 0) {
+        text = `已逾期 ${Math.abs(days)} 天`;
+      } else if (days === 0) {
+        text = '今天到期';
+      } else {
+        text = `剩餘 ${days} 天`;
+      }
+
+      return { days, text, isUrgent };
+    }
+
+    /**
+     * 取得指定年月的最大天數
+     */
+    function getDaysInMonth(year, monthZeroIndexed) {
+      return new Date(year, monthZeroIndexed + 1, 0).getDate();
+    }
+
+    /**
+     * 例行代辦核心引擎：根據目前期限、例行週期與例行設定，計算下一期日期
+     * 範例：每月 5 號，目前 2026-12-05 -> 完成後自動產生 2027-01-05
+     */
+    function calculateNextRoutineDate(currentDueDateStr, cycle, settingStr) {
+      const baseDate = parseYMDToLocalDate(currentDueDateStr) || parseYMDToLocalDate(getTodayStr());
+      const setting = (settingStr || '').trim();
+
+      if (cycle === 'daily') {
+        const next = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + 1);
+        return formatDateToYMD(next);
+      }
+
+      if (cycle === 'weekly') {
+        // 嘗試從設定解析星期幾 (日=0, 一=1 ... 六=6)
+        const weekdayMap = { '日': 0, '天': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 };
+        let targetWeekday = null;
+        for (const [key, val] of Object.entries(weekdayMap)) {
+          if (setting.includes(key)) {
+            targetWeekday = val;
+            break;
+          }
+        }
+        if (targetWeekday === null && /^[1-7]$/.test(setting)) {
+          targetWeekday = parseInt(setting, 10) % 7;
+        }
+
+        if (targetWeekday !== null) {
+          let diff = (targetWeekday - baseDate.getDay() + 7) % 7;
+          if (diff === 0) diff = 7; // 推進到下週同一天
+          const next = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + diff);
+          return formatDateToYMD(next);
+        } else {
+          const next = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + 7);
+          return formatDateToYMD(next);
+        }
+      }
+
+      if (cycle === 'monthly') {
+        // 擷取設定中的日期數字（例如 "5" 或 "每月5號" -> 5）
+        const match = setting.match(/(\d{1,2})/);
+        const targetDay = match ? Math.min(31, Math.max(1, parseInt(match[1], 10))) : baseDate.getDate();
+
+        let nextYear = baseDate.getFullYear();
+        let nextMonth = baseDate.getMonth() + 1;
+        if (nextMonth > 11) {
+          nextMonth = 0;
+          nextYear += 1;
+        }
+
+        const maxDay = getDaysInMonth(nextYear, nextMonth);
+        const finalDay = Math.min(targetDay, maxDay);
+        return formatDateToYMD(new Date(nextYear, nextMonth, finalDay));
+      }
+
+      if (cycle === 'yearly') {
+        const nextYear = baseDate.getFullYear() + 1;
+        // 嘗試解析 MM-DD 或 MM/DD
+        const mdMatch = setting.match(/(\d{1,2})[-\/月](\d{1,2})/);
+        const targetMonth = mdMatch ? Math.min(12, Math.max(1, parseInt(mdMatch[1], 10))) - 1 : baseDate.getMonth();
+        const targetDay = mdMatch ? Math.min(31, Math.max(1, parseInt(mdMatch[2], 10))) : baseDate.getDate();
+        const maxDay = getDaysInMonth(nextYear, targetMonth);
+        return formatDateToYMD(new Date(nextYear, targetMonth, Math.min(targetDay, maxDay)));
+      }
+
+      return currentDueDateStr || getTodayStr();
+    }
+
+    /* ========================================================================
+       3. 資料初始化與持久化 (localStorage)
+       ======================================================================== */
+
+    function generateId() {
+      return 'todo_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
+    }
+
+    function saveTasks() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      } catch (err) {
+        showToast('儲存資料至瀏覽器失敗，請檢查儲存空間', 'error');
+      }
+    }
+
+    function loadTasks() {
+      const initialized = localStorage.getItem(INIT_FLAG_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY);
+
+      if (raw) {
+        try {
+          tasks = JSON.parse(raw);
+          if (!Array.isArray(tasks)) tasks = [];
+        } catch (e) {
+          tasks = [];
+        }
+      }
+
+      // 首次開啟提供範例資料，方便立即體驗五大分頁與例行推進功能
+      if (!initialized && tasks.length === 0) {
+        const today = parseYMDToLocalDate(getTodayStr());
+        const tomorrow = formatDateToYMD(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+        const inTwoDays = formatDateToYMD(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 2));
+        const inSixDays = formatDateToYMD(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6));
+        const nextMonth5th = calculateNextRoutineDate(getTodayStr(), 'monthly', '5');
+
+        const now = Date.now();
+        tasks = [
+          {
+            id: generateId(),
+            type: '財務例行',
+            title: '核對每月 5 號固定帳單與請款單',
+            note: '確認上月費用明細並提交財務部審核（勾選完成後將自動產生下個月 5 號代辦）',
+            contact: '財務部 林小姐',
+            dueDate: nextMonth5th,
+            routineCycle: 'monthly',
+            routineSetting: '5',
+            doToday: false,
+            isTracking: true,
+            completed: false,
+            completedDate: '',
+            createdAt: now - 50000
+          },
+          {
+            id: generateId(),
+            type: '專案開發',
+            title: '確認 Q1 系統上線前驗收測試報告',
+            note: '需確認所有高優先級 Bug 已修正並完成壓力測試',
+            contact: '研發組 陳工程師',
+            dueDate: tomorrow,
+            routineCycle: 'none',
+            routineSetting: '',
+            doToday: true,
+            isTracking: true,
+            completed: false,
+            completedDate: '',
+            createdAt: now - 40000
+          },
+          {
+            id: generateId(),
+            type: '行政庶務',
+            title: '彙整部門週會進度簡報',
+            note: '收集各組本週完成事項與下週預計排程',
+            contact: '各組組長',
+            dueDate: inTwoDays,
+            routineCycle: 'weekly',
+            routineSetting: '週五',
+            doToday: true,
+            isTracking: false,
+            completed: false,
+            completedDate: '',
+            createdAt: now - 30000
+          },
+          {
+            id: generateId(),
+            type: '客戶聯繫',
+            title: '回覆合作廠商合約修訂條款',
+            note: '法務已提供修改建議，待窗口確認用印時程',
+            contact: '宏達科技 張經理',
+            dueDate: inSixDays,
+            routineCycle: 'none',
+            routineSetting: '',
+            doToday: false,
+            isTracking: true,
+            completed: false,
+            completedDate: '',
+            createdAt: now - 20000
+          },
+          {
+            id: generateId(),
+            type: '個人事項',
+            title: '整理本週工作筆記與待辦歸檔',
+            note: '已於今日完成初步分類',
+            contact: '',
+            dueDate: getTodayStr(),
+            routineCycle: 'none',
+            routineSetting: '',
+            doToday: false,
+            isTracking: false,
+            completed: true,
+            completedDate: getTodayStr(),
+            createdAt: now - 10000
+          }
+        ];
+        localStorage.setItem(INIT_FLAG_KEY, 'true');
+        saveTasks();
+      }
+    }
+
+    /* ========================================================================
+       4. 主題切換與 Toast 提示
+       ======================================================================== */
+
+    function initTheme() {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      const isDark = savedTheme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      updateThemeIcon(isDark);
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+      updateThemeIcon(isDark);
+    }
+
+    function updateThemeIcon(isDark) {
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn) {
+        btn.innerHTML = isDark
+          ? '<i class="fa-solid fa-sun text-amber-400"></i>'
+          : '<i class="fa-solid fa-moon"></i>';
+      }
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const iconMap = {
+        success: '<i class="fa-solid fa-circle-check text-emerald-500 text-base"></i>',
+        info: '<i class="fa-solid fa-circle-info text-sky-500 text-base"></i>',
+        warning: '<i class="fa-solid fa-triangle-exclamation text-amber-500 text-base"></i>',
+        error: '<i class="fa-solid fa-circle-xmark text-red-500 text-base"></i>'
+      };
+
+      toast.className = 'toast-enter pointer-events-auto app-card px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 text-sm font-medium';
+      toast.innerHTML = `
+        ${iconMap[type] || iconMap.success}
+        <span class="flex-1 leading-snug">${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        toast.style.transition = 'all 0.2s ease';
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    /* ========================================================================
+       5. 任務核心操作 (完成勾選、例行推進、切換標籤、刪除)
+       ======================================================================== */
+
+    /**
+     * 勾選 / 取消勾選「完成」
+     * 若為例行代辦且勾選完成：
+     * 1. 產生一筆已完成紀錄進入第5頁「完成代辦紀錄區」（完成日期為今日）
+     * 2. 原例行代辦自動推進至下一期期限（例如每月5號 -> 下個月5號）
+     */
+    function toggleTaskComplete(id) {
+      const index = tasks.findIndex(t => t.id === id);
+      if (index === -1) return;
+
+      const task = tasks[index];
+      const todayStr = getTodayStr();
+
+      if (!task.completed) {
+        // 準備標記為完成
+        if (task.routineCycle && task.routineCycle !== 'none') {
+          // 1. 建立完成歷史快照送入完成區
+          const archiveRecord = {
+            ...task,
+            id: generateId(),
+            routineCycle: 'none', // 歷史紀錄不再重複觸發週期
+            routineSetting: task.routineSetting ? `例行(${CYCLE_LABELS[task.routineCycle]}:${task.routineSetting})` : `例行(${CYCLE_LABELS[task.routineCycle]})`,
+            completed: true,
+            completedDate: todayStr,
+            createdAt: Date.now()
+          };
+          tasks.unshift(archiveRecord);
+
+          // 2. 原例行代辦推進至下一期
+          const nextDue = calculateNextRoutineDate(task.dueDate, task.routineCycle, task.routineSetting);
+          task.dueDate = nextDue;
+          task.completed = false;
+          task.completedDate = '';
+          task.doToday = false; // 下期預設先移出今日要做，需要時可再勾選
+
+          saveTasks();
+          renderAll();
+          showToast(`已完成本期例行代辦！已自動產生下期代辦（${nextDue}）`, 'success');
+        } else {
+          // 一般單次代辦直接標記完成
+          task.completed = true;
+          task.completedDate = todayStr;
+          saveTasks();
+          renderAll();
+          showToast(`已完成「${task.title}」，已歸檔至完成紀錄區`, 'success');
+        }
+      } else {
+        // 從完成區還原為未完成
+        task.completed = false;
+        task.completedDate = '';
+        saveTasks();
+        renderAll();
+        showToast(`已將「${task.title}」還原至未完成清單`, 'info');
+      }
+    }
+
+    /**
+     * 快速切換「今日要做」
+     */
+    function toggleDoToday(id) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      task.doToday = !task.doToday;
+      saveTasks();
+      renderAll();
+      showToast(task.doToday ? `已加入「今日要做」` : `已從「今日要做」移除`, 'info');
+    }
+
+    /**
+     * 快速切換「代辦追蹤」
+     */
+    function toggleTracking(id) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      task.isTracking = !task.isTracking;
+      saveTasks();
+      renderAll();
+      showToast(task.isTracking ? `已加入「代辦追蹤」` : `已取消「代辦追蹤」`, 'info');
+    }
+
+    /**
+     * 快速在清單上調整「例行週期」
+     */
+    function quickChangeRoutineCycle(id, newCycle) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      task.routineCycle = newCycle;
+      if (newCycle === 'monthly' && !task.routineSetting) {
+        const d = parseYMDToLocalDate(task.dueDate) || new Date();
+        task.routineSetting = String(d.getDate());
+      }
+      saveTasks();
+      renderAll();
+      showToast(`已更新例行週期為「${CYCLE_LABELS[newCycle]}」`, 'info');
+    }
+
+    /**
+     * 在第5頁完成區直接修改某筆紀錄的完成日期
+     */
+    function updateCompletedDateInline(id, newDateStr) {
+      const task = tasks.find(t => t.id === id);
+      if (!task || !newDateStr) return;
+      task.completedDate = newDateStr;
+      saveTasks();
+      renderAll();
+      showToast(`已更新完成日期為 ${newDateStr}`, 'success');
+    }
+
+    /**
+     * 刪除代辦（使用自訂確認視窗）
+     */
+    function requestDeleteTask(id) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      openConfirmModal(
+        '確認刪除代辦',
+        `確定要刪除「${task.title}」嗎？刪除後將無法復原。`,
+        () => {
+          tasks = tasks.filter(t => t.id !== id);
+          saveTasks();
+          renderAll();
+          showToast('已刪除該筆代辦事項', 'info');
+        }
+      );
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirmModalTitle').textContent = title;
+      document.getElementById('confirmModalMessage').textContent = message;
+      confirmCallback = onConfirm;
+      const modal = document.getElementById('confirmModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirmModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      confirmCallback = null;
+    }
+
+    document.getElementById('confirmModalOkBtn').addEventListener('click', () => {
+      if (typeof confirmCallback === 'function') confirmCallback();
+      closeConfirmModal();
+    });
+
+    /* ========================================================================
+       6. 新增 / 編輯 / 複製整筆代辦 Modal 邏輯
+       ======================================================================== */
+
+    function updateFormDatalists() {
+      const types = [...new Set(tasks.map(t => t.type).filter(Boolean))];
+      const contacts = [...new Set(tasks.map(t => t.contact).filter(Boolean))];
+
+      document.getElementById('existingTypesDatalist').innerHTML =
+        types.map(t => `<option value="${escapeHtml(t)}">`).join('');
+      document.getElementById('existingContactsDatalist').innerHTML =
+        contacts.map(c => `<option value="${escapeHtml(c)}">`).join('');
+    }
+
+    /**
+     * 開啟新增 / 編輯 / 複製彈窗
+     * mode: 'create' | 'edit' | 'copy'
+     */
+    function openTaskModal(mode, taskId = null) {
+      updateFormDatalists();
+      const modal = document.getElementById('taskModal');
+      const titleEl = document.getElementById('taskModalTitle');
+      const subtitleEl = document.getElementById('taskModalSubtitle');
+      const submitBtn = document.getElementById('taskModalSubmitBtn');
+
+      // 重置表單
+      document.getElementById('taskForm').reset();
+      document.getElementById('formTaskId').value = '';
+
+      if (mode === 'create') {
+        titleEl.textContent = '新增代辦事項';
+        subtitleEl.textContent = '填寫任務詳細欄位，可設定期限、窗口與例行週期';
+        submitBtn.innerHTML = '<i class="fa-solid fa-plus"></i><span>確認新增</span>';
+
+        // 若目前在特定分頁新增，貼心預勾對應標籤
+        document.getElementById('formDoToday').checked = (currentTab === 'today');
+        document.getElementById('formIsTracking').checked = (currentTab === 'tracking');
+        document.getElementById('formRoutineCycle').value = (currentTab === 'routine') ? 'monthly' : 'none';
+        document.getElementById('formCompleted').checked = false;
+        document.getElementById('formCompletedDate').value = getTodayStr();
+      } else if (mode === 'edit' || mode === 'copy') {
+        const source = tasks.find(t => t.id === taskId);
+        if (!source) return;
+
+        if (mode === 'edit') {
+          titleEl.textContent = '編輯代辦事項';
+          subtitleEl.textContent = '修改欄位後點擊儲存立即生效';
+          submitBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>儲存修改</span>';
+          document.getElementById('formTaskId').value = source.id;
+        } else {
+          // 複製整筆代辦進行快速編輯
+          titleEl.textContent = '複製整筆代辦（快速新增）';
+          subtitleEl.textContent = '已帶入原任務所有欄位，微調後即可快速建立新代辦';
+          submitBtn.innerHTML = '<i class="fa-solid fa-copy"></i><span>建立複製代辦</span>';
+          document.getElementById('formTaskId').value = ''; // 清空 ID 以新增獨立新筆
+        }
+
+        document.getElementById('formType').value = source.type || '';
+        document.getElementById('formTitle').value = source.title || '';
+        document.getElementById('formDueDate').value = source.dueDate || '';
+        document.getElementById('formContact').value = source.contact || '';
+        document.getElementById('formRoutineCycle').value = source.routineCycle || 'none';
+        document.getElementById('formRoutineSetting').value = source.routineSetting || '';
+        document.getElementById('formDoToday').checked = !!source.doToday;
+        document.getElementById('formIsTracking').checked = !!source.isTracking;
+        document.getElementById('formNote').value = source.note || '';
+
+        if (mode === 'edit') {
+          document.getElementById('formCompleted').checked = !!source.completed;
+          document.getElementById('formCompletedDate').value = source.completedDate || getTodayStr();
+        } else {
+          // 複製時預設為未完成的新任務
+          document.getElementById('formCompleted').checked = false;
+          document.getElementById('formCompletedDate').value = getTodayStr();
+        }
+      }
+
+      handleRoutineCycleChange();
+      handleFormCompletedToggle();
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      // 自動聚焦代辦名稱或類型
+      setTimeout(() => {
+        if (mode === 'copy') {
+          document.getElementById('formTitle').focus();
+          document.getElementById('formTitle').select();
+        } else {
+          document.getElementById('formType').focus();
+        }
+      }, 60);
+    }
+
+    function closeTaskModal() {
+      const modal = document.getElementById('taskModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleRoutineCycleChange() {
+      const cycle = document.getElementById('formRoutineCycle').value;
+      const wrapper = document.getElementById('routineSettingWrapper');
+      const label = document.getElementById('routineSettingLabel');
+      const input = document.getElementById('formRoutineSetting');
+      const help = document.getElementById('routineHelpText');
+
+      if (cycle === 'none') {
+        wrapper.classList.add('hidden');
+        help.classList.add('hidden');
+      } else {
+        wrapper.classList.remove('hidden');
+        help.classList.remove('hidden');
+        if (cycle === 'monthly') {
+          label.textContent = '例行設定（每月幾號）';
+          input.placeholder = '例如：5（代表每月 5 號）';
+        } else if (cycle === 'weekly') {
+          label.textContent = '例行設定（每週星期幾）';
+          input.placeholder = '例如：週一、週五';
+        } else if (cycle === 'yearly') {
+          label.textContent = '例行設定（每年月-日）';
+          input.placeholder = '例如：03-15';
+        } else {
+          label.textContent = '例行設定（備註條件）';
+          input.placeholder = '例如：每日早上 09:00';
+        }
+      }
+    }
+
+    function handleFormCompletedToggle() {
+      const isCompleted = document.getElementById('formCompleted').checked;
+      const wrapper = document.getElementById('formCompletedDateWrapper');
+      if (isCompleted) {
+        wrapper.classList.remove('hidden');
+        if (!document.getElementById('formCompletedDate').value) {
+          document.getElementById('formCompletedDate').value = getTodayStr();
+        }
+      } else {
+        wrapper.classList.add('hidden');
+      }
+    }
+
+    function setQuickDueDate(offsetDays) {
+      const today = parseYMDToLocalDate(getTodayStr());
+      const target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offsetDays);
+      document.getElementById('formDueDate').value = formatDateToYMD(target);
+    }
+
+    function clearDueDate() {
+      document.getElementById('formDueDate').value = '';
+    }
+
+    function handleTaskFormSubmit(e) {
+      e.preventDefault();
+
+      const id = document.getElementById('formTaskId').value;
+      const type = document.getElementById('formType').value.trim() || '未分類';
+      const title = document.getElementById('formTitle').value.trim();
+      const dueDate = document.getElementById('formDueDate').value;
+      const contact = document.getElementById('formContact').value.trim();
+      const routineCycle = document.getElementById('formRoutineCycle').value;
+      const routineSetting = routineCycle === 'none' ? '' : document.getElementById('formRoutineSetting').value.trim();
+      const doToday = document.getElementById('formDoToday').checked;
+      const isTracking = document.getElementById('formIsTracking').checked;
+      const completed = document.getElementById('formCompleted').checked;
+      const completedDate = completed ? (document.getElementById('formCompletedDate').value || getTodayStr()) : '';
+      const note = document.getElementById('formNote').value.trim();
+
+      if (!title) {
+        showToast('請輸入代辦名稱', 'warning');
+        return;
+      }
+
+      if (id) {
+        // 更新既有代辦
+        const idx = tasks.findIndex(t => t.id === id);
+        if (idx !== -1) {
+          tasks[idx] = {
+            ...tasks[idx],
+            type,
+            title,
+            dueDate,
+            contact,
+            routineCycle,
+            routineSetting,
+            doToday,
+            isTracking,
+            completed,
+            completedDate,
+            note
+          };
+          showToast(`已更新「${title}」`, 'success');
+        }
+      } else {
+        // 新增或複製建立新代辦
+        const newTask = {
+          id: generateId(),
+          type,
+          title,
+          dueDate,
+          contact,
+          routineCycle,
+          routineSetting,
+          doToday,
+          isTracking,
+          completed,
+          completedDate,
+          note,
+          createdAt: Date.now()
+        };
+        tasks.unshift(newTask);
+        showToast(`已新增「${title}」`, 'success');
+      }
+
+      saveTasks();
+      closeTaskModal();
+      renderAll();
+    }
+
+    // 支援 Ctrl+Enter 快速送出表單
+    document.getElementById('taskModal').addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('taskForm').requestSubmit();
+      } else if (e.key === 'Escape') {
+        closeTaskModal();
+      }
+    });
+
+    /* ========================================================================
+       7. Excel 隨意匯入與標準匯出 (SheetJS 引擎)
+       ======================================================================== */
+
+    // 欄位名稱別名對照表（支援任意 Excel 欄位順序與常見別名自動抓取）
+    const EXCEL_HEADER_ALIASES = {
+      type: ['代辦類型', '待辦類型', '類型', '分類', '類別', 'category', 'type'],
+      title: ['代辦名稱', '待辦名稱', '名稱', '事項', '任務', '標題', 'title', 'task', 'name'],
+      note: ['備註', '說明', '內容', '細節', 'note', 'notes', 'remark', 'remarks'],
+      contact: ['對應窗口', '窗口', '負責人', '聯絡人', '對象', 'contact', 'owner', 'assignee'],
+      dueDate: ['期限', '截止日', '到期日', '預計完成日', '日期', 'duedate', 'due date', 'deadline'],
+      routineCycle: ['例行週期', '例行周期', '週期', '周期', '頻率', 'cycle', 'routine'],
+      routineSetting: ['例行設定', '週期設定', '周期設定', '設定', '觸發條件', 'routinesetting'],
+      doToday: ['今日要做', '今日', '今天要做', 'dotoday', 'today'],
+      isTracking: ['代辦追蹤', '待辦追蹤', '追蹤', '跟催', 'tracking'],
+      completed: ['完成狀態', '狀態', '是否完成', 'status', 'completed', 'done'],
+      completedDate: ['完成日期', '完成時間', '結案日期', 'completeddate']
+    };
+
+    /**
+     * 解析 Excel 各種日期格式（Excel 序列數值、YYYY/MM/DD、YYYY-MM-DD 等）
+     */
+    function parseExcelDateValue(val) {
+      if (val === null || val === undefined || val === '') return '';
+
+      // 若為 Excel 序列數值 (例如 46369)
+      if (typeof val === 'number' && val > 20000 && val < 90000) {
+        const utcDays = Math.floor(val - 25569);
+        const utcValue = utcDays * 86400 * 1000;
+        const d = new Date(utcValue);
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        return formatDateToYMD(val);
+      }
+
+      const str = String(val).trim().replace(/[\/\.]/g, '-');
+      // 匹配 YYYY-M-D 或 YYYY-MM-DD
+      const fullMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (fullMatch) {
+        return `${fullMatch[1]}-${fullMatch[2].padStart(2, '0')}-${fullMatch[3].padStart(2, '0')}`;
+      }
+
+      // 匹配 M-D（自動補今年）
+      const shortMatch = str.match(/^(\d{1,2})-(\d{1,2})$/);
+      if (shortMatch) {
+        const y = new Date().getFullYear();
+        return `${y}-${shortMatch[1].padStart(2, '0')}-${shortMatch[2].padStart(2, '0')}`;
+      }
+
+      return '';
+    }
+
+    /**
+     * 解析布林值（是 / Y / TRUE / 1 / V / ✓）
+     */
+    function parseExcelBoolValue(val) {
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'number') return val === 1;
+      if (!val) return false;
+      const s = String(val).trim().toLowerCase();
+      return ['是', 'y', 'yes', 'true', '1', 'v', '✓', '✔', '完成', '已完成'].includes(s);
+    }
+
+    /**
+     * 解析例行週期文字
+     */
+    function parseExcelRoutineCycle(val) {
+      if (!val) return 'none';
+      const s = String(val).trim().toLowerCase();
+      if (s.includes('日') || s.includes('天') || s === 'daily') return 'daily';
+      if (s.includes('週') || s.includes('周') || s === 'weekly') return 'weekly';
+      if (s.includes('月') || s === 'monthly') return 'monthly';
+      if (s.includes('年') || s === 'yearly') return 'yearly';
+      return 'none';
+    }
+
+    /**
+     * 處理使用者上傳的任意 Excel 檔案
+     */
+    function handleExcelFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array', cellDates: false });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+
+          // 轉為二維陣列以自動偵測表頭列
+          const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+          if (!rows || rows.length < 2) {
+            showToast('Excel 檔案內容為空或缺少資料列', 'warning');
+            return;
+          }
+
+          // 尋找包含最多目標關鍵字的表頭列（通常在第 0~5 列之間）
+          let headerRowIndex = 0;
+          let maxMatchCount = -1;
+
+          for (let r = 0; r < Math.min(6, rows.length); r++) {
+            let matchCount = 0;
+            const rowCells = rows[r].map(c => String(c).trim().toLowerCase());
+            for (const aliases of Object.values(EXCEL_HEADER_ALIASES)) {
+              if (rowCells.some(cell => aliases.includes(cell))) {
+                matchCount++;
+              }
+            }
+            if (matchCount > maxMatchCount) {
+              maxMatchCount = matchCount;
+              headerRowIndex = r;
+            }
+          }
+
+          const headers = rows[headerRowIndex].map(h => String(h).trim().toLowerCase());
+
+          // 建立目標欄位 -> Excel 欄索引的映射
+          const colIndexMap = {};
+          for (const [fieldKey, aliases] of Object.entries(EXCEL_HEADER_ALIASES)) {
+            const foundIdx = headers.findIndex(h => aliases.includes(h));
+            if (foundIdx !== -1) {
+              colIndexMap[fieldKey] = foundIdx;
+            }
+          }
+
+          if (colIndexMap.title === undefined && colIndexMap.type === undefined) {
+            showToast('無法在 Excel 中辨識「代辦名稱」或「代辦類型」欄位，請檢查標題列', 'error');
+            return;
+          }
+
+          // 解析每一列資料
+          const parsedList = [];
+          const baseTime = Date.now();
+
+          for (let i = headerRowIndex + 1; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row || row.every(cell => String(cell).trim() === '')) continue; // 跳過全空白列
+
+            const rawTitle = colIndexMap.title !== undefined ? String(row[colIndexMap.title] ?? '').trim() : '';
+            const rawType = colIndexMap.type !== undefined ? String(row[colIndexMap.type] ?? '').trim() : '';
+
+            // 若既無名稱也無類型，跳過
+            if (!rawTitle && !rawType) continue;
+
+            const isCompleted = colIndexMap.completed !== undefined ? parseExcelBoolValue(row[colIndexMap.completed]) : false;
+            let compDate = colIndexMap.completedDate !== undefined ? parseExcelDateValue(row[colIndexMap.completedDate]) : '';
+            if (isCompleted && !compDate) {
+              compDate = getTodayStr();
+            }
+
+            parsedList.push({
+              id: generateId(),
+              type: rawType || '一般代辦',
+              title: rawTitle || `${rawType}事項`,
+              note: colIndexMap.note !== undefined ? String(row[colIndexMap.note] ?? '').trim() : '',
+              contact: colIndexMap.contact !== undefined ? String(row[colIndexMap.contact] ?? '').trim() : '',
+              dueDate: colIndexMap.dueDate !== undefined ? parseExcelDateValue(row[colIndexMap.dueDate]) : '',
+              routineCycle: colIndexMap.routineCycle !== undefined ? parseExcelRoutineCycle(row[colIndexMap.routineCycle]) : 'none',
+              routineSetting: colIndexMap.routineSetting !== undefined ? String(row[colIndexMap.routineSetting] ?? '').trim() : '',
+              doToday: colIndexMap.doToday !== undefined ? parseExcelBoolValue(row[colIndexMap.doToday]) : false,
+              isTracking: colIndexMap.isTracking !== undefined ? parseExcelBoolValue(row[colIndexMap.isTracking]) : false,
+              completed: isCompleted,
+              completedDate: compDate,
+              createdAt: baseTime - i // 保持 Excel 原始列順序（由上至下為由近到遠）
+            });
+          }
+
+          if (parsedList.length === 0) {
+            showToast('未讀取到有效的代辦資料列', 'warning');
+            return;
+          }
+
+          pendingImportTasks = parsedList;
+          const matchedFieldNames = Object.keys(colIndexMap).map(k => ({
+            type: '代辦類型', title: '代辦名稱', note: '備註', contact: '對應窗口',
+            dueDate: '期限', routineCycle: '例行週期', routineSetting: '例行設定',
+            doToday: '今日要做', isTracking: '代辦追蹤', completed: '完成狀態', completedDate: '完成日期'
+          }[k]));
+
+          document.getElementById('importSummaryBox').innerHTML = `
+            <div class="font-bold text-emerald-700 dark:text-emerald-400">
+              <i class="fa-solid fa-check-circle mr-1"></i>成功抓取 ${parsedList.length} 筆有效代辦資料！
+            </div>
+            <div class="text-xs" style="color: var(--text-muted);">
+              自動對應欄位（${matchedFieldNames.length} 項）：${matchedFieldNames.join('、')}
+            </div>
+          `;
+
+          document.getElementById('importPreviewList').innerHTML = parsedList.slice(0, 3).map((item, idx) => `
+            <div class="p-2.5 rounded-lg app-card flex items-center justify-between gap-2">
+              <div class="truncate">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold app-subtle mr-1.5">${escapeHtml(item.type)}</span>
+                <span class="font-semibold">${escapeHtml(item.title)}</span>
+              </div>
+              <span class="shrink-0 text-[11px]" style="color: var(--text-muted);">${item.dueDate || '無期限'}</span>
+            </div>
+          `).join('');
+
+          const modal = document.getElementById('importModal');
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+        } catch (err) {
+          console.error(err);
+          showToast('解析 Excel 檔案時發生錯誤，請確認檔案格式是否正確', 'error');
+        } finally {
+          event.target.value = ''; // 重置 input 允許重複選取同一檔案
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function closeImportModal() {
+      const modal = document.getElementById('importModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      pendingImportTasks = [];
+    }
+
+    function confirmExcelImport(mode) {
+      if (pendingImportTasks.length === 0) return;
+
+      if (mode === 'replace') {
+        tasks = [...pendingImportTasks];
+        showToast(`已覆蓋載入 ${pendingImportTasks.length} 筆 Excel 資料`, 'success');
+      } else {
+        tasks = [...pendingImportTasks, ...tasks];
+        showToast(`已合併新增 ${pendingImportTasks.length} 筆 Excel 資料`, 'success');
+      }
+
+      localStorage.setItem(INIT_FLAG_KEY, 'true');
+      saveTasks();
+      closeImportModal();
+      renderAll();
+    }
+
+    /**
+     * 開啟匯出選項彈窗
+     */
+    function openExportModal() {
+      const modal = document.getElementById('exportModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeExportModal() {
+      const modal = document.getElementById('exportModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    /**
+     * 匯出標準 11 欄位 Excel 檔案
+     */
+    function exportToExcel(scope) {
+      let targetList = [];
+      let filenamePrefix = '代辦追蹤清單';
+
+      if (scope === 'all') {
+        targetList = tasks;
+        filenamePrefix = '代辦追蹤系統_全部資料';
+      } else if (scope === 'current') {
+        targetList = getFilteredAndSortedTasksForTab(currentTab);
+        const tabNames = {
+          all: '代辦清單',
+          today: '今日要做',
+          tracking: '代辦追蹤',
+          routine: '例行代辦',
+          completed: '完成代辦紀錄'
+        };
+        filenamePrefix = `代辦追蹤系統_${tabNames[currentTab]}`;
+      } else if (scope === 'template') {
+        targetList = [
+          {
+            type: '專案開發',
+            title: '範例任務（匯入時可自由調整欄位順序）',
+            note: '此為標準匯入範本，可自行增減欄位',
+            contact: '王小明',
+            dueDate: getTodayStr(),
+            routineCycle: 'monthly',
+            routineSetting: '5',
+            doToday: true,
+            isTracking: true,
+            completed: false,
+            completedDate: ''
+          }
+        ];
+        filenamePrefix = '代辦追蹤系統_標準空白範本';
+      }
+
+      if (targetList.length === 0 && scope !== 'template') {
+        showToast('目前沒有可匯出的資料', 'warning');
+        closeExportModal();
+        return;
+      }
+
+      // 轉換為指定的 11 個標準欄位
+      const exportRows = targetList.map(t => ({
+        '代辦類型': t.type || '',
+        '代辦名稱': t.title || '',
+        '備註': t.note || '',
+        '對應窗口': t.contact || '',
+        '期限': t.dueDate || '',
+        '例行週期': CYCLE_LABELS[t.routineCycle] || '無',
+        '例行設定': t.routineSetting || '',
+        '今日要做': t.doToday ? '是' : '否',
+        '代辦追蹤': t.isTracking ? '是' : '否',
+        '完成狀態': t.completed ? '已完成' : '未完成',
+        '完成日期': t.completedDate || ''
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      // 設定適當欄寬方便閱讀
+      ws['!cols'] = [
+        { wch: 14 }, // 代辦類型
+        { wch: 32 }, // 代辦名稱
+        { wch: 34 }, // 備註
+        { wch: 16 }, // 對應窗口
+        { wch: 13 }, // 期限
+        { wch: 11 }, // 例行週期
+        { wch: 14 }, // 例行設定
+        { wch: 10 }, // 今日要做
+        { wch: 10 }, // 代辦追蹤
+        { wch: 11 }, // 完成狀態
+        { wch: 13 }  // 完成日期
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '代辦清單');
+
+      const fileName = `${filenamePrefix}_${getTodayStr()}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+
+      closeExportModal();
+      showToast(`已成功匯出「${fileName}」`, 'success');
+    }
+
+    /* ========================================================================
+       8. 分頁切換、篩選與排序核心演算法
+       ======================================================================== */
+
+    function switchTab(tabName) {
+      currentTab = tabName;
+
+      // 更新導覽列按鈕樣式
+      ['all', 'today', 'tracking', 'routine', 'completed'].forEach(t => {
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tabName) {
+          btn.classList.add('active');
+          btn.classList.remove('app-card');
+        } else {
+          btn.classList.remove('active');
+          btn.classList.add('app-card');
+        }
+      });
+
+      renderAll();
+    }
+
+    /**
+     * 期限由近到遠比較函式（無期限自動排到最後面）
+     */
+    function compareByDueDateAsc(a, b) {
+      if (!a.dueDate && !b.dueDate) return (b.createdAt || 0) - (a.createdAt || 0);
+      if (!a.dueDate) return 1;
+      if (!b.dueDate) return -1;
+      return a.dueDate.localeCompare(b.dueDate);
+    }
+
+    /**
+     * 根據指定分頁與目前篩選條件，取得排序後的任務陣列
+     */
+    function getFilteredAndSortedTasksForTab(tab) {
+      let list = [];
+
+      if (tab === 'all') {
+        const st = viewState.all;
+        list = tasks.filter(t => !t.completed);
+
+        // 篩選特定代辦類型（只顯示該代辦類型的代辦名稱）
+        if (st.filterType) {
+          const kwType = st.filterType.toLowerCase();
+          list = list.filter(t => (t.type || '').toLowerCase() === kwType || (t.type || '').toLowerCase().includes(kwType));
+        }
+
+        // 模糊搜尋代辦名稱
+        if (st.searchName) {
+          const kw = st.searchName.toLowerCase();
+          list = list.filter(t => (t.title || '').toLowerCase().includes(kw));
+        }
+
+        // 排序：預設依新增時間由近到遠，或依期限由近到遠
+        if (st.sortBy === 'dueDate') {
+          list.sort(compareByDueDateAsc);
+        } else {
+          list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        }
+      } else if (tab === 'today') {
+        const st = viewState.today;
+        list = tasks.filter(t => !t.completed && t.doToday);
+        if (st.searchName) {
+          const kw = st.searchName.toLowerCase();
+          list = list.filter(t => (t.title || '').toLowerCase().includes(kw) || (t.type || '').toLowerCase().includes(kw));
+        }
+        // 第二頁同樣按照期限由近到遠排序
+        list.sort(compareByDueDateAsc);
+      } else if (tab === 'tracking') {
+        const st = viewState.tracking;
+        list = tasks.filter(t => !t.completed && t.isTracking);
+        if (st.searchName) {
+          const kw = st.searchName.toLowerCase();
+          list = list.filter(t =>
+            (t.title || '').toLowerCase().includes(kw) ||
+            (t.contact || '').toLowerCase().includes(kw) ||
+            (t.type || '').toLowerCase().includes(kw)
+          );
+        }
+        list.sort(compareByDueDateAsc);
+      } else if (tab === 'routine') {
+        const st = viewState.routine;
+        list = tasks.filter(t => !t.completed && t.routineCycle && t.routineCycle !== 'none');
+        if (st.searchName) {
+          const kw = st.searchName.toLowerCase();
+          list = list.filter(t => (t.title || '').toLowerCase().includes(kw) || (t.type || '').toLowerCase().includes(kw));
+        }
+        list.sort(compareByDueDateAsc);
+      } else if (tab === 'completed') {
+        const st = viewState.completed;
+        list = tasks.filter(t => t.completed);
+        if (st.searchName) {
+          const kw = st.searchName.toLowerCase();
+          list = list.filter(t => (t.title || '').toLowerCase().includes(kw) || (t.type || '').toLowerCase().includes(kw));
+        }
+
+        if (st.sortBy === 'dueDate') {
+          list.sort((a, b) => {
+            if (!a.dueDate && !b.dueDate) return 0;
+            if (!a.dueDate) return 1;
+            if (!b.dueDate) return -1;
+            return b.dueDate.localeCompare(a.dueDate);
+          });
+        } else {
+          // 預設依完成日期由近到遠排序
+          list.sort((a, b) => {
+            const dA = a.completedDate || '';
+            const dB = b.completedDate || '';
+            if (dB !== dA) return dB.localeCompare(dA);
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          });
+        }
+      }
+
+      return list;
+    }
+
+    /**
+     * 更新五個分頁徽章計數
+     */
+    function updateTabBadges() {
+      const activeTasks = tasks.filter(t => !t.completed);
+      document.getElementById('badge-all').textContent = activeTasks.length;
+      document.getElementById('badge-today').textContent = activeTasks.filter(t => t.doToday).length;
+      document.getElementById('badge-tracking').textContent = activeTasks.filter(t => t.isTracking).length;
+      document.getElementById('badge-routine').textContent = activeTasks.filter(t => t.routineCycle && t.routineCycle !== 'none').length;
+      document.getElementById('badge-completed').textContent = tasks.filter(t => t.completed).length;
+    }
+
+    /* ========================================================================
+       9. UI 渲染引擎 (動態工具列 + 任務卡片 + 分類歸類檢視)
+       ======================================================================== */
+
+    function renderAll() {
+      document.getElementById('todayDateDisplay').textContent = `今日：${getTodayStr()}`;
+      updateTabBadges();
+      renderToolbar();
+      renderTaskList();
+    }
+
+    /**
+     * 渲染各分頁專屬控制工具列
+     */
+    function renderToolbar() {
+      const toolbar = document.getElementById('dynamicToolbar');
+
+      if (currentTab === 'all') {
+        const st = viewState.all;
+        const activeTypes = [...new Set(tasks.filter(t => !t.completed).map(t => t.type).filter(Boolean))];
+
+        toolbar.innerHTML = `
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <!-- 雙重搜尋區：模糊搜尋代辦名稱 + 搜尋/選擇代辦類型 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
+              <div class="relative">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-xs" style="color: var(--text-muted);"></i>
+                <input type="text" value="${escapeHtml(st.searchName)}" oninput="updateAllSearchName(this.value)"
+                  placeholder="模糊搜尋代辦名稱..." class="app-input w-full pl-9 pr-8 py-2 rounded-xl text-sm" />
+                ${st.searchName ? `<button onclick="updateAllSearchName('')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs hover:text-red-500 cursor-pointer"><i class="fa-solid fa-circle-xmark"></i></button>` : ''}
+              </div>
+
+              <div class="relative">
+                <i class="fa-solid fa-tag absolute left-3.5 top-1/2 -translate-y-1/2 text-xs" style="color: var(--text-muted);"></i>
+                <input type="text" list="filterTypeDatalist" value="${escapeHtml(st.filterType)}" oninput="updateAllFilterType(this.value)"
+                  placeholder="搜尋或選擇代辦類型（只顯示該類型）..." class="app-input w-full pl-9 pr-8 py-2 rounded-xl text-sm" />
+                <datalist id="filterTypeDatalist">
+                  ${activeTypes.map(tp => `<option value="${escapeHtml(tp)}">`).join('')}
+                </datalist>
+                ${st.filterType ? `<button onclick="updateAllFilterType('')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs hover:text-red-500 cursor-pointer"><i class="fa-solid fa-circle-xmark"></i></button>` : ''}
+              </div>
+            </div>
+
+            <!-- 排序與歸類切換按鈕組 -->
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <div class="inline-flex rounded-xl p-1 app-subtle border" style="border-color: var(--border-color);">
+                <button onclick="setAllSortBy('createdAt')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${st.sortBy === 'createdAt' ? 'btn-primary shadow-xs' : ''}">
+                  <i class="fa-solid fa-clock mr-1"></i>新增時間(近→遠)
+                </button>
+                <button onclick="setAllSortBy('dueDate')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${st.sortBy === 'dueDate' ? 'btn-primary shadow-xs' : ''}">
+                  <i class="fa-solid fa-hourglass-half mr-1"></i>期限(近→遠)
+                </button>
+              </div>
+
+              <button onclick="toggleAllGroupByType()" class="px-3.5 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${st.groupByType ? 'btn-primary border-transparent' : 'app-card'}">
+                <i class="fa-solid fa-folder-tree"></i>
+                <span>依代辦類型歸類</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 快速類型篩選膠囊列 -->
+          ${activeTypes.length > 0 ? `
+            <div class="flex items-center gap-1.5 overflow-x-auto pt-1">
+              <span class="text-xs font-semibold shrink-0 mr-1" style="color: var(--text-muted);">快速篩選類型：</span>
+              <button onclick="updateAllFilterType('')" class="px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 cursor-pointer transition ${!st.filterType ? 'btn-primary' : 'app-subtle hover:opacity-80'}">
+                全部 (${tasks.filter(t => !t.completed).length})
+              </button>
+              ${activeTypes.map(tp => {
+                const cnt = tasks.filter(t => !t.completed && t.type === tp).length;
+                const isSelected = st.filterType === tp;
+                return `
+                  <button onclick="updateAllFilterType('${escapeHtml(tp)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 cursor-pointer transition ${isSelected ? 'btn-primary' : 'app-subtle hover:opacity-80'}">
+                    ${escapeHtml(tp)} (${cnt})
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+        `;
+      } else if (currentTab === 'today') {
+        const st = viewState.today;
+        toolbar.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center">
+                <i class="fa-solid fa-star"></i>
+              </span>
+              <div>
+                <h2 class="text-sm font-bold">今日要做清單（自動依期限由近到遠排序）</h2>
+                <p class="text-xs" style="color: var(--text-muted);">集中處理今日優先任務，剩餘天數小於 3 天以紅色標示</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" value="${escapeHtml(st.searchName)}" oninput="viewState.today.searchName = this.value; renderTaskList();"
+                placeholder="搜尋今日事項..." class="app-input px-3 py-1.5 rounded-xl text-sm w-44 sm:w-52" />
+              <button onclick="viewState.today.groupByType = !viewState.today.groupByType; renderAll();"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${st.groupByType ? 'btn-primary border-transparent' : 'app-card'}">
+                <i class="fa-solid fa-folder-tree mr-1"></i>依類型歸類
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (currentTab === 'tracking') {
+        const st = viewState.tracking;
+        toolbar.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                <i class="fa-solid fa-binoculars"></i>
+              </span>
+              <div>
+                <h2 class="text-sm font-bold">代辦追蹤看板（跟催與對應窗口管理）</h2>
+                <p class="text-xs" style="color: var(--text-muted);">追蹤外部協作、待回覆事項與截止期限</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" value="${escapeHtml(st.searchName)}" oninput="viewState.tracking.searchName = this.value; renderTaskList();"
+                placeholder="搜尋任務或對應窗口..." class="app-input px-3 py-1.5 rounded-xl text-sm w-44 sm:w-56" />
+              <select onchange="viewState.tracking.groupBy = this.value; renderAll();" class="app-input px-3 py-1.5 rounded-xl text-xs font-semibold">
+                <option value="none" ${st.groupBy === 'none' ? 'selected' : ''}>依期限排序（清單檢視）</option>
+                <option value="type" ${st.groupBy === 'type' ? 'selected' : ''}>依代辦類型歸類顯示</option>
+                <option value="contact" ${st.groupBy === 'contact' ? 'selected' : ''}>依對應窗口歸類顯示</option>
+              </select>
+            </div>
+          </div>
+        `;
+      } else if (currentTab === 'routine') {
+        const st = viewState.routine;
+        toolbar.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                <i class="fa-solid fa-arrows-rotate"></i>
+              </span>
+              <div>
+                <h2 class="text-sm font-bold">例行代辦自動化排程</h2>
+                <p class="text-xs" style="color: var(--text-muted);">點選「完成」後，系統會自動紀錄本次完成並直接產生下一週期的代辦事項</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" value="${escapeHtml(st.searchName)}" oninput="viewState.routine.searchName = this.value; renderTaskList();"
+                placeholder="搜尋例行事項..." class="app-input px-3 py-1.5 rounded-xl text-sm w-44 sm:w-52" />
+              <button onclick="viewState.routine.groupByType = !viewState.routine.groupByType; renderAll();"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${st.groupByType ? 'btn-primary border-transparent' : 'app-card'}">
+                <i class="fa-solid fa-folder-tree mr-1"></i>依類型歸類
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (currentTab === 'completed') {
+        const st = viewState.completed;
+        if (!st.selectedMetricDate) st.selectedMetricDate = getTodayStr();
+
+        const completedAll = tasks.filter(t => t.completed);
+        const countOnSelectedDate = completedAll.filter(t => t.completedDate === st.selectedMetricDate).length;
+
+        toolbar.innerHTML = `
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <!-- 當天日期完成數量計算器 -->
+            <div class="flex flex-wrap items-center gap-3 p-3 rounded-xl app-subtle border" style="border-color: var(--border-color);">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-chart-simple text-emerald-600 dark:text-emerald-400 text-base"></i>
+                <span class="text-xs font-bold">查詢完成數量日期：</span>
+                <input type="date" value="${st.selectedMetricDate}" onchange="viewState.completed.selectedMetricDate = this.value; renderToolbar();"
+                  class="app-input px-2.5 py-1 rounded-lg text-xs font-semibold" />
+                <button onclick="viewState.completed.selectedMetricDate = getTodayStr(); renderToolbar();"
+                  class="text-xs px-2 py-1 rounded-lg app-card hover:opacity-80 font-medium cursor-pointer">今天</button>
+              </div>
+
+              <div class="flex items-center gap-2 pl-2 border-l" style="border-color: var(--border-color);">
+                <span class="text-xs" style="color: var(--text-muted);">該日完成數量：</span>
+                <span class="px-3 py-0.5 rounded-full bg-emerald-600 text-white text-sm font-bold">${countOnSelectedDate} 筆</span>
+                <span class="text-xs ml-1" style="color: var(--text-muted);">（累計總完成：${completedAll.length} 筆）</span>
+              </div>
+            </div>
+
+            <!-- 排序與歸類切換 -->
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" value="${escapeHtml(st.searchName)}" oninput="viewState.completed.searchName = this.value; renderTaskList();"
+                placeholder="搜尋已完成代辦..." class="app-input px-3 py-1.5 rounded-xl text-sm w-40 sm:w-48" />
+
+              <select onchange="viewState.completed.sortBy = this.value; renderAll();" class="app-input px-3 py-1.5 rounded-xl text-xs font-semibold">
+                <option value="completedDate" ${st.sortBy === 'completedDate' ? 'selected' : ''}>依完成日期(近→遠)</option>
+                <option value="dueDate" ${st.sortBy === 'dueDate' ? 'selected' : ''}>依原訂期限(近→遠)</option>
+              </select>
+
+              <button onclick="viewState.completed.groupByType = !viewState.completed.groupByType; renderAll();"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${st.groupByType ? 'btn-primary border-transparent' : 'app-card'}">
+                <i class="fa-solid fa-folder-tree mr-1"></i>依代辦類型歸類
+              </button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // 第一頁篩選控制函式
+    function updateAllSearchName(val) {
+      viewState.all.searchName = val;
+      renderTaskList();
+    }
+
+    function updateAllFilterType(val) {
+      viewState.all.filterType = val;
+      renderAll();
+    }
+
+    function setAllSortBy(sortKey) {
+      viewState.all.sortBy = sortKey;
+      renderAll();
+    }
+
+    function toggleAllGroupByType() {
+      viewState.all.groupByType = !viewState.all.groupByType;
+      renderAll();
+    }
+
+    /**
+     * 渲染代辦清單或分組歸類視圖
+     */
+    function renderTaskList() {
+      const container = document.getElementById('taskListContainer');
+      const list = getFilteredAndSortedTasksForTab(currentTab);
+
+      if (list.length === 0) {
+        container.innerHTML = `
+          <div class="app-card rounded-2xl p-12 text-center space-y-3">
+            <div class="w-14 h-14 rounded-2xl app-subtle mx-auto flex items-center justify-center text-2xl" style="color: var(--text-muted);">
+              <i class="fa-regular fa-folder-open"></i>
+            </div>
+            <h3 class="text-base font-bold">目前沒有符合條件的代辦事項</h3>
+            <p class="text-xs max-w-md mx-auto" style="color: var(--text-muted);">
+              您可以點擊右上角「+ 新增代辦」建立新任務，或透過「匯入 Excel」批次載入資料。
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      // 判斷是否啟用「依代辦類型（或窗口）歸類顯示」
+      let groupMode = 'none';
+      if (currentTab === 'all' && viewState.all.groupByType) groupMode = 'type';
+      if (currentTab === 'today' && viewState.today.groupByType) groupMode = 'type';
+      if (currentTab === 'tracking' && viewState.tracking.groupBy !== 'none') groupMode = viewState.tracking.groupBy;
+      if (currentTab === 'routine' && viewState.routine.groupByType) groupMode = 'type';
+      if (currentTab === 'completed' && viewState.completed.groupByType) groupMode = 'type';
+
+      // 若為第一頁且有指定搜尋/篩選某個「代辦類型」，在頂部顯示清晰的類型提示橫幅
+      let typeFilterBanner = '';
+      if (currentTab === 'all' && viewState.all.filterType) {
+        typeFilterBanner = `
+          <div class="px-4 py-2.5 rounded-xl flex items-center justify-between text-xs font-semibold" style="background-color: var(--accent-soft); color: var(--accent);">
+            <span><i class="fa-solid fa-filter mr-1.5"></i>目前僅顯示代辦類型：「<strong>${escapeHtml(viewState.all.filterType)}</strong>」的代辦名稱（共 ${list.length} 筆）</span>
+            <button onclick="updateAllFilterType('')" class="underline hover:opacity-80 cursor-pointer">顯示全部類型</button>
+          </div>
+        `;
+      }
+
+      if (groupMode !== 'none') {
+        // 依群組歸類顯示
+        const groups = new Map();
+        list.forEach(item => {
+          const key = groupMode === 'contact'
+            ? (item.contact || '未指定對應窗口')
+            : (item.type || '未分類');
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(item);
+        });
+
+        let html = typeFilterBanner;
+        groups.forEach((items, groupName) => {
+          html += `
+            <div class="space-y-2 pt-1">
+              <div class="flex items-center justify-between px-3 py-2 rounded-xl app-subtle border" style="border-color: var(--border-color);">
+                <div class="flex items-center gap-2">
+                  <i class="fa-solid ${groupMode === 'contact' ? 'fa-user-tie' : 'fa-folder'} text-xs" style="color: var(--accent);"></i>
+                  <span class="text-sm font-bold">${escapeHtml(groupName)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-xs font-bold app-card">${items.length} 筆</span>
+                </div>
+              </div>
+              <div class="space-y-2 pl-0 sm:pl-3">
+                ${items.map(item => renderSingleTaskCard(item)).join('')}
+              </div>
+            </div>
+          `;
+        });
+        container.innerHTML = html;
+      } else {
+        // 一般列表顯示
+        container.innerHTML = typeFilterBanner + list.map(item => renderSingleTaskCard(item)).join('');
+      }
+    }
+
+    /**
+     * 渲染單筆代辦卡片（包含快速勾選、剩餘天數紅色警示、複製與編輯按鈕）
+     */
+    function renderSingleTaskCard(task) {
+      const deadlineInfo = getDeadlineBadgeInfo(task.dueDate);
+      const isRoutine = task.routineCycle && task.routineCycle !== 'none';
+
+      // 類型色彩徽章（依據類型字串產生穩定柔和色調）
+      const typeBadgeHtml = `
+        <button onclick="if(currentTab==='all'){updateAllFilterType('${escapeHtml(task.type)}')}" title="點擊篩選此類型"
+          class="px-2.5 py-0.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer transition hover:opacity-80"
+          style="background-color: var(--accent-soft); color: var(--accent);">
+          ${escapeHtml(task.type || '未分類')}
+        </button>
+      `;
+
+      // 期限與剩餘天數徽章（小於 3 天顯示醒目紅色）
+      let deadlineHtml = '';
+      if (task.dueDate && !task.completed) {
+        if (deadlineInfo && deadlineInfo.isUrgent) {
+          deadlineHtml = `
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-red-600/12 text-red-600 dark:text-red-400 border border-red-500/40">
+              <i class="fa-solid fa-fire-flame-curved"></i>
+              <span>${task.dueDate}</span>
+              <span class="px-1.5 py-0.2 rounded bg-red-600 text-white text-[11px]">${deadlineInfo.text}</span>
+            </span>
+          `;
+        } else if (deadlineInfo) {
+          deadlineHtml = `
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium app-subtle">
+              <i class="fa-regular fa-calendar"></i>
+              <span>${task.dueDate}</span>
+              <span class="font-semibold" style="color: var(--accent);">（${deadlineInfo.text}）</span>
+            </span>
+          `;
+        }
+      } else if (task.dueDate && task.completed) {
+        deadlineHtml = `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs app-subtle" style="color: var(--text-muted);">
+            <i class="fa-regular fa-calendar"></i>原期限：${task.dueDate}
+          </span>
+        `;
+      }
+
+      // 對應窗口徽章
+      const contactHtml = task.contact ? `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium app-subtle">
+          <i class="fa-solid fa-user-tie text-[11px]" style="color: var(--text-muted);"></i>
+          <span>${escapeHtml(task.contact)}</span>
+        </span>
+      ` : '';
+
+      // 例行週期徽章（可快速切換或檢視設定）
+      const routineHtml = isRoutine ? `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-600/12 text-teal-700 dark:text-teal-300 border border-teal-500/30">
+          <i class="fa-solid fa-arrows-rotate text-[11px]"></i>
+          <span>${CYCLE_LABELS[task.routineCycle]}${task.routineSetting ? `・${escapeHtml(task.routineSetting)}` : ''}</span>
+        </span>
+      ` : (task.routineSetting && task.completed ? `
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs app-subtle" style="color: var(--text-muted);">
+          <i class="fa-solid fa-clock-rotate-left text-[11px]"></i>${escapeHtml(task.routineSetting)}
+        </span>
+      ` : '');
+
+      // 完成日期編輯區（僅在第5頁完成區顯示）
+      const completedDateHtml = task.completed ? `
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+          <i class="fa-solid fa-calendar-check"></i>
+          <span>完成日：</span>
+          <input type="date" value="${task.completedDate || getTodayStr()}"
+            onchange="updateCompletedDateInline('${task.id}', this.value)"
+            class="bg-transparent font-bold underline cursor-pointer focus:outline-none" />
+        </div>
+      ` : '';
+
+      return `
+        <div class="app-card rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${task.completed ? 'opacity-85' : ''}">
+          
+          <!-- 左側：完成勾選框 + 類型 + 名稱 + 備註 -->
+          <div class="flex items-start gap-3 flex-1 min-w-0">
+            <button onclick="toggleTaskComplete('${task.id}')" title="${task.completed ? '點擊還原為未完成' : '點擊標記為完成'}"
+              class="mt-0.5 w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition cursor-pointer ${
+                task.completed
+                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                  : 'border-stone-400 dark:border-slate-500 hover:border-emerald-500'
+              }">
+              ${task.completed ? '<i class="fa-solid fa-check text-xs"></i>' : ''}
+            </button>
+
+            <div class="space-y-1.5 flex-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                ${typeBadgeHtml}
+                <h3 class="text-sm sm:text-base font-bold break-words ${task.completed ? 'line-through opacity-70' : ''}">
+                  ${escapeHtml(task.title)}
+                </h3>
+              </div>
+
+              ${task.note ? `
+                <p class="text-xs leading-relaxed whitespace-pre-line break-words" style="color: var(--text-muted);">
+                  ${escapeHtml(task.note)}
+                </p>
+              ` : ''}
+
+              <!-- 標籤資訊列：期限、剩餘天數、窗口、例行週期、完成日期 -->
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                ${deadlineHtml}
+                ${contactHtml}
+                ${routineHtml}
+                ${completedDateHtml}
+              </div>
+            </div>
+          </div>
+
+          <!-- 右側：快速勾選開關（今日要做 / 代辦追蹤 / 例行週期） + 複製 / 編輯 / 刪除按鈕 -->
+          <div class="flex flex-wrap items-center justify-end gap-1.5 pt-2 lg:pt-0 border-t lg:border-t-0 shrink-0" style="border-color: var(--border-color);">
+            ${!task.completed ? `
+              <!-- 勾選今日要做 -->
+              <button onclick="toggleDoToday('${task.id}')"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${
+                  task.doToday
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                    : 'app-subtle opacity-75 hover:opacity-100'
+                }">
+                <i class="fa-${task.doToday ? 'solid' : 'regular'} fa-star ${task.doToday ? 'text-amber-500' : ''}"></i>
+                <span>今日要做</span>
+              </button>
+
+              <!-- 勾選代辦追蹤 -->
+              <button onclick="toggleTracking('${task.id}')"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${
+                  task.isTracking
+                    ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/40'
+                    : 'app-subtle opacity-75 hover:opacity-100'
+                }">
+                <i class="fa-solid fa-binoculars ${task.isTracking ? 'text-indigo-500' : ''}"></i>
+                <span>代辦追蹤</span>
+              </button>
+
+              <!-- 快速切換例行週期下拉 -->
+              <select onchange="quickChangeRoutineCycle('${task.id}', this.value)" title="快速設定例行週期"
+                class="px-2 py-1.5 rounded-xl text-xs font-semibold app-input cursor-pointer">
+                <option value="none" ${task.routineCycle === 'none' ? 'selected' : ''}>單次</option>
+                <option value="daily" ${task.routineCycle === 'daily' ? 'selected' : ''}>每日</option>
+                <option value="weekly" ${task.routineCycle === 'weekly' ? 'selected' : ''}>每週</option>
+                <option value="monthly" ${task.routineCycle === 'monthly' ? 'selected' : ''}>每月</option>
+                <option value="yearly" ${task.routineCycle === 'yearly' ? 'selected' : ''}>每年</option>
+              </select>
+            ` : `
+              <button onclick="toggleTaskComplete('${task.id}')"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-semibold app-subtle hover:opacity-80 flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-rotate-left"></i>
+                <span>還原未完成</span>
+              </button>
+            `}
+
+            <!-- 複製整筆代辦進行快速編輯 -->
+            <button onclick="openTaskModal('copy', '${task.id}')" title="複製整筆代辦並快速編輯"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-semibold app-card hover:border-sky-500 flex items-center gap-1 cursor-pointer">
+              <i class="fa-regular fa-copy text-sky-600 dark:text-sky-400"></i>
+              <span>複製</span>
+            </button>
+
+            <!-- 編輯 -->
+            <button onclick="openTaskModal('edit', '${task.id}')" title="編輯完整內容"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-semibold app-card hover:border-amber-500 flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-pen text-amber-600 dark:text-amber-400"></i>
+              <span>編輯</span>
+            </button>
+
+            <!-- 刪除 -->
+            <button onclick="requestDeleteTask('${task.id}')" title="刪除"
+              class="w-8 h-8 rounded-xl text-xs app-card hover:bg-red-500/10 hover:text-red-600 flex items-center justify-center cursor-pointer">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+
+        </div>
+      `;
+    }
+
+    /* ========================================================================
+       10. 應用程式啟動點
+       ======================================================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      loadTasks();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
